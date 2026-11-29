@@ -90,31 +90,21 @@ namespace
         }
     }
 
-    // Reverb: tipo y todas sus perillas (tamaño, cola, brillo, difusión, tempranas, pre-delay y modulación)
+    // Reverb: tipo, tamaño, cola, brillo, mezcla y pre-delay
     void applyReverbPresetValues(juce::AudioProcessorValueTreeState& s, int i)
     {
         switch (i)
         {
             case 0: applyValues(s, { { "rev_preset", 0.0f }, { "rev_room", 0.35f }, { "rev_decay", 0.9f },
-                                     { "rev_damp", 0.55f }, { "rev_mix", 0.20f }, { "rev_pre", 5.0f },
-                                     { "rev_diff", 0.50f }, { "rev_early", 0.50f },
-                                     { "mod_rate", 0.6f }, { "mod_depth", 0.20f } }); break;
+                                     { "rev_damp", 0.55f }, { "rev_mix", 0.20f }, { "rev_pre", 5.0f } }); break;
             case 1: applyValues(s, { { "rev_preset", 1.0f }, { "rev_room", 0.80f }, { "rev_decay", 3.0f },
-                                     { "rev_damp", 0.40f }, { "rev_mix", 0.25f }, { "rev_pre", 25.0f },
-                                     { "rev_diff", 0.80f }, { "rev_early", 0.25f },
-                                     { "mod_rate", 0.4f }, { "mod_depth", 0.15f } }); break;
+                                     { "rev_damp", 0.40f }, { "rev_mix", 0.25f }, { "rev_pre", 25.0f } }); break;
             case 2: applyValues(s, { { "rev_preset", 2.0f }, { "rev_room", 0.55f }, { "rev_decay", 2.0f },
-                                     { "rev_damp", 0.15f }, { "rev_mix", 0.25f }, { "rev_pre", 10.0f },
-                                     { "rev_diff", 0.95f }, { "rev_early", 0.10f },
-                                     { "mod_rate", 0.9f }, { "mod_depth", 0.30f } }); break;
+                                     { "rev_damp", 0.15f }, { "rev_mix", 0.25f }, { "rev_pre", 10.0f } }); break;
             case 3: applyValues(s, { { "rev_preset", 3.0f }, { "rev_room", 0.45f }, { "rev_decay", 1.6f },
-                                     { "rev_damp", 0.70f }, { "rev_mix", 0.20f }, { "rev_pre", 30.0f },
-                                     { "rev_diff", 0.70f }, { "rev_early", 0.40f },
-                                     { "mod_rate", 0.5f }, { "mod_depth", 0.25f } }); break;
+                                     { "rev_damp", 0.70f }, { "rev_mix", 0.20f }, { "rev_pre", 30.0f } }); break;
             default: applyValues(s, { { "rev_preset", 4.0f }, { "rev_room", 0.90f }, { "rev_decay", 4.0f },
-                                      { "rev_damp", 0.10f }, { "rev_mix", 0.30f }, { "rev_pre", 40.0f },
-                                      { "rev_diff", 0.90f }, { "rev_early", 0.20f },
-                                      { "mod_rate", 1.5f }, { "mod_depth", 0.50f } }); break;
+                                      { "rev_damp", 0.10f }, { "rev_mix", 0.30f }, { "rev_pre", 40.0f } }); break;
         }
     }
 
@@ -246,7 +236,6 @@ namespace
         return p.reduced(12, 0).withTrimmedTop(46).withTrimmedBottom(12);
     }
 
-    // Columna COMPRESOR dividida en tres cuadros: compresor, gate y saturador
     struct CompRects
     {
         juce::Rectangle<int> comp, gate, sat;
@@ -284,7 +273,6 @@ namespace
         return { pr.getX() + 12, y, pr.getWidth() - 24, pr.getBottom() - 12 - y };
     }
 
-    // Columna DYNAMICS: presets, DE-ESS/FOCUS, COLOR/HP/LP/MIX, DISTORSION (presets, tipo, DRIVE/DIST MIX, TONE/BIAS/OUT)
     struct DynRects
     {
         juce::Rectangle<int> preset, row1, row3, header, distPreset, type, distA, distB;
@@ -340,7 +328,6 @@ namespace
     juce::Rectangle<int> footerInMeter(int h)         { return { pad + 140, h - footerH + 33, 250, 6 }; }
     juce::Rectangle<int> footerOutMeter(int w, int h) { return { w - 412, h - footerH + 33, 250, 6 }; }
 
-    // Marco redondeado con su nombre arriba a la izquierda
     void drawFrame(juce::Graphics& g, juce::Rectangle<int> r, const juce::String& name, juce::Colour c)
     {
         const auto f = r.toFloat();
@@ -629,7 +616,6 @@ juce::Font NeonLookAndFeel::getComboBoxFont(juce::ComboBox&)
     return juce::Font(juce::FontOptions("Segoe UI", 12.0f, juce::Font::bold));
 }
 
-// El componentID del combo es el cartel que aparece a la izquierda
 void NeonLookAndFeel::drawComboBox(juce::Graphics& g, int width, int height, bool,
                                    int, int, int, int, juce::ComboBox& box)
 {
@@ -707,16 +693,14 @@ VoxStudioEditor::VoxStudioEditor(VoxStudioProcessor& p)
     };
     addAndMakeVisible(globalPresetBox);
 
+    // Tipo de reverb enlazado al parámetro: se puede cambiar a mano y se guarda con el plugin
     presetBox.setComponentID("TIPO REVERB");
     presetBox.setColour(juce::ComboBox::arrowColourId, Neon::pink);
     presetBox.addItemList(VoxStudioProcessor::reverbPresetNames, 1);
     presetBox.setJustificationType(juce::Justification::centredRight);
-    presetBox.setSelectedId((int) processor.apvts.getRawParameterValue("rev_preset")->load() + 1,
-                            juce::dontSendNotification);
-    presetBox.onChange = [this] {
-        applyReverbPresetValues(processor.apvts, presetBox.getSelectedId() - 1);
-    };
     addAndMakeVisible(presetBox);
+    presetAttachment = std::make_unique<juce::ComboBoxParameterAttachment>(
+        *processor.apvts.getParameter("rev_preset"), presetBox, nullptr);
 
     eqPresetBox.setComponentID("EQ");
     eqPresetBox.setColour(juce::ComboBox::arrowColourId, Neon::mint);
@@ -749,23 +733,19 @@ VoxStudioEditor::VoxStudioEditor(VoxStudioProcessor& p)
     distPresetBox.setJustificationType(juce::Justification::centredRight);
     distPresetBox.onChange = [this] {
         const int id = distPresetBox.getSelectedId();
-        if (id <= 0)
-            return;
-        applyDistPresetValues(processor.apvts, id - 1);
+        if (id > 0)
+            applyDistPresetValues(processor.apvts, id - 1);
     };
     addAndMakeVisible(distPresetBox);
 
+    // Tipo de distorsión enlazado al parámetro: se puede cambiar a mano
     distTypeBox.setComponentID("TIPO");
     distTypeBox.setColour(juce::ComboBox::arrowColourId, Neon::rose);
     distTypeBox.addItemList(kDistTypes, 1);
-    distTypeBox.setSelectedId((int) processor.apvts.getRawParameterValue("dyn_dist_type")->load() + 1,
-                              juce::dontSendNotification);
     distTypeBox.setJustificationType(juce::Justification::centredRight);
-    distTypeBox.onChange = [this] {
-        if (auto* p = processor.apvts.getParameter("dyn_dist_type"))
-            p->setValueNotifyingHost(p->convertTo0to1((float) (distTypeBox.getSelectedId() - 1)));
-    };
     addAndMakeVisible(distTypeBox);
+    distTypeAttachment = std::make_unique<juce::ComboBoxParameterAttachment>(
+        *processor.apvts.getParameter("dyn_dist_type"), distTypeBox, nullptr);
 
     for (int m = 0; m < 4; ++m)
     {
@@ -896,27 +876,22 @@ VoxStudioEditor::VoxStudioEditor(VoxStudioProcessor& p)
     setupKnob(revPre, "rev_pre", "PRE");
     revPre.slider.textFromValueFunction = [](double v) { return juce::String(v, 0) + " ms"; };
 
-    setupKnob(revDiff, "rev_diff", "DIFF");
-    revDiff.slider.textFromValueFunction = [](double v) { return juce::String(v * 100.0, 0); };
-
+    // Estas perillas siguen existiendo en el código, pero no se muestran
+    setupKnob(revDiff,  "rev_diff",  "DIFF");
     setupKnob(revEarly, "rev_early", "EARLY");
-    revEarly.slider.textFromValueFunction = [](double v) { return juce::String(v * 100.0, 0); };
-
-    setupKnob(modRate, "mod_rate", "RATE");
-    modRate.slider.textFromValueFunction = [](double v) { return juce::String(v, 2) + " Hz"; };
-
+    setupKnob(modRate,  "mod_rate",  "RATE");
     setupKnob(modDepth, "mod_depth", "DEPTH");
-    modDepth.slider.textFromValueFunction = [](double v) { return juce::String(v * 100.0, 0) + "%"; };
+    for (auto* k : { &revDiff, &revEarly, &modRate, &modDepth })
+    {
+        k->slider.setVisible(false);
+        k->label.setVisible(false);
+    }
 
     tint(revRoom,  Neon::pink);
     tint(revDecay, Neon::pink);
     tint(revDamp,  Neon::pink);
     tint(revMix,   Neon::pink);
     tint(revPre,   Neon::pink);
-    tint(revDiff,  Neon::pink);
-    tint(revEarly, Neon::pink);
-    tint(modRate,  Neon::pink);
-    tint(modDepth, Neon::pink);
 
     setupKnob(delayMix, "sfx_delay", "WET");
     delayMix.slider.textFromValueFunction = [](double v) { return juce::String(v * 100.0, 0); };
@@ -985,7 +960,7 @@ VoxStudioEditor::VoxStudioEditor(VoxStudioProcessor& p)
     dynMix.slider.textFromValueFunction = [](double v) { return juce::String(v * 100.0, 0) + "%"; };
     tint(dynMix, Neon::amber);
 
-    // DISTORSION (rosa)
+    // DISTORSION
     setupKnob(dynDrive, "dyn_drive", "DRIVE");
     dynDrive.slider.textFromValueFunction = [](double v) { return juce::String(v * 100.0, 0) + "%"; };
     tint(dynDrive, Neon::rose);
@@ -1053,9 +1028,6 @@ void VoxStudioEditor::syncPresetBoxes(int globalIndex)
     if (gp.dly >= 0)
         delayPresetBox.setSelectedId(gp.dly + 1, juce::dontSendNotification);
 
-    if (gp.rev >= 0)
-        presetBox.setSelectedId(gp.rev + 1, juce::dontSendNotification);
-
     highlightCompMode(gp.mode);
 }
 
@@ -1108,14 +1080,6 @@ void VoxStudioEditor::timerCallback()
     const int activeDiv = (int) processor.apvts.getRawParameterValue("sfx_delay_div")->load();
     if ((int) std::round(delayDiv.slider.getValue()) != activeDiv)
         delayDiv.slider.setValue(activeDiv, juce::dontSendNotification);
-
-    const int revIdx = (int) processor.apvts.getRawParameterValue("rev_preset")->load();
-    if (presetBox.getSelectedId() != revIdx + 1)
-        presetBox.setSelectedId(revIdx + 1, juce::dontSendNotification);
-
-    const int distIdx = (int) processor.apvts.getRawParameterValue("dyn_dist_type")->load();
-    if (distTypeBox.getSelectedId() != distIdx + 1)
-        distTypeBox.setSelectedId(distIdx + 1, juce::dontSendNotification);
 
     repaint();
 }
@@ -1260,7 +1224,6 @@ void VoxStudioEditor::paint(juce::Graphics& g)
     for (int i = 0; i < 4; ++i)
         drawPanel(g, panelRect(i, w, h).toFloat(), names[i], accents[i], icons[i]);
 
-    // Columna COMPRESOR: tres cuadros y el VU dentro del primero
     {
         const auto cr = compRects(w, h);
         drawFrame(g, cr.comp, "COMPRESOR", Neon::sky);
@@ -1277,7 +1240,6 @@ void VoxStudioEditor::paint(juce::Graphics& g)
         g.fillEllipse((float) cr.gate.getRight() - 20.0f, (float) cr.gate.getY() + 10.0f, 6.0f, 6.0f);
     }
 
-    // Cartel DISTORSION, dentro de DYNAMICS
     {
         const auto hr = dynRects(w, h).header;
         g.setColour(Neon::rose);
@@ -1359,139 +1321,4 @@ void VoxStudioEditor::paint(juce::Graphics& g)
         g.fillEllipse(p.x - 5.0f, p.y - 5.0f, 10.0f, 10.0f);
     }
 
-    drawSideMeter(g, { pad / 2, panelTop, sideW - pad, h - panelTop - footerH }, inLevel);
-    drawSideMeter(g, { w - sideW + pad / 2, panelTop, sideW - pad, h - panelTop - footerH }, outLevel);
-
-    drawMeter(g, footerInMeter(h), inLevel);
-    drawMeter(g, footerOutMeter(w, h), outLevel);
-
-    drawFooterIcon(g, w * 0.5f, h - 36.0f);
-}
-
-void VoxStudioEditor::resized()
-{
-    const int w = getWidth();
-    const int h = getHeight();
-
-    const auto c2 = panelRect(2, w, h);
-    const auto c3 = panelRect(3, w, h);
-
-    globalPresetBox.setBounds(c2.getX(), 18, c3.getX() - c2.getX() - 10, 26);
-    bypassButton.setBounds(c3.getX(), 18, c3.getWidth(), 26);
-
-    // COMPRESOR: modos, umbral y perillas
-    const auto cr = compRects(w, h);
-    const auto ci = cr.comp;
-
-    const auto modeRow = cellsOf(juce::Rectangle<int>(ci.getX() + 6, ci.getY() + 62, ci.getWidth() - 12, 20), 4, 1);
-    for (int m = 0; m < 4; ++m)
-        compModeBtn[m].setBounds(modeRow[(size_t) m].reduced(2, 0));
-
-    placeKnob(compThreshold, juce::Rectangle<int>(ci.getX() + 6, ci.getY() + 86, ci.getWidth() - 12, 64), 60);
-
-    const auto compCells = cellsOf(juce::Rectangle<int>(ci.getX() + 6, ci.getY() + 154, ci.getWidth() - 12, 128), 2, 2);
-    placeKnob(compRatio,   compCells[0], 52);
-    placeKnob(compAttack,  compCells[1], 52);
-    placeKnob(compRelease, compCells[2], 52);
-    placeKnob(compMakeup,  compCells[3], 52);
-
-    // GATE
-    const auto gr = cr.gate;
-    const auto gateCells = cellsOf(juce::Rectangle<int>(gr.getX() + 6, gr.getY() + 18, gr.getWidth() - 12, 56), 2, 1);
-    placeKnob(dynGate,  gateCells[0], 44);
-    placeKnob(gateHyst, gateCells[1], 44);
-
-    // SATURADOR
-    const auto sr = cr.sat;
-    const auto satCells = cellsOf(juce::Rectangle<int>(sr.getX() + 6, sr.getY() + 18, sr.getWidth() - 12, 56), 4, 1);
-    placeKnob(satDrive, satCells[0], 40);
-    placeKnob(satWarm,  satCells[1], 40);
-    placeKnob(satTone,  satCells[2], 40);
-    placeKnob(satOut,   satCells[3], 40);
-
-    // EQUALIZADOR
-    const auto eqRow = eqPresetRect(w, h);
-    eqPresetBox.setBounds(eqRow.withWidth(eqRow.getWidth() - 100));
-    eqRemoveBtn.setBounds(eqRow.getRight() - 92, eqRow.getY() + 4, 40, 20);
-    eqAddBtn.setBounds(eqRow.getRight() - 46, eqRow.getY() + 4, 40, 20);
-
-    const auto bands = eqBandsArea(w, h);
-    const int cols = eqBandCount > 4 ? 3 : 2;
-    const auto bandCells = cellsOf(bands, cols, 2);
-    const int knobSize = eqBandCount > 4 ? 30 : 42;
-    for (int b = 0; b < eqBandCount; ++b)
-    {
-        auto cell = bandCells[(size_t) b].reduced(2, 0);
-        bandTitle[b].setBounds(cell.removeFromTop(14));
-        const auto halves = cellsOf(cell, 2, 1);
-        placeKnob(eqFreq[b], halves[0], knobSize);
-        placeKnob(eqGain[b], halves[1], knobSize);
-    }
-
-    // REVERB · DELAY
-    auto p2 = innerRect(panelRect(2, w, h));
-    placeKnob(sfxDrive, p2.removeFromTop(84), 72);
-    presetBox.setBounds(p2.removeFromTop(28).reduced(4, 2));
-    p2.removeFromTop(4);
-
-    const auto row1 = cellsOf(p2.removeFromTop(52), 4, 1);
-    placeKnob(revRoom,  row1[0].reduced(2, 0), 40);
-    placeKnob(revDecay, row1[1].reduced(2, 0), 40);
-    placeKnob(revDamp,  row1[2].reduced(2, 0), 40);
-    placeKnob(revMix,   row1[3].reduced(2, 0), 40);
-    p2.removeFromTop(4);
-
-    const auto row2 = cellsOf(p2.removeFromTop(52), 5, 1);
-    placeKnob(revPre,   row2[0].reduced(1, 0), 36);
-    placeKnob(revDiff,  row2[1].reduced(1, 0), 36);
-    placeKnob(revEarly, row2[2].reduced(1, 0), 36);
-    placeKnob(modRate,  row2[3].reduced(1, 0), 36);
-    placeKnob(modDepth, row2[4].reduced(1, 0), 36);
-    p2.removeFromTop(4);
-
-    delayPresetBox.setBounds(p2.removeFromTop(28).reduced(4, 2));
-    p2.removeFromTop(4);
-
-    const auto dlyTop = cellsOf(p2.removeFromTop(68), 2, 1);
-    placeKnob(delayDiv, dlyTop[0], 56);
-    placeKnob(delayFb,  dlyTop[1], 56);
-
-    const auto dlyBot = cellsOf(p2, 3, 1);
-    placeKnob(delayDrv, dlyBot[0].reduced(2, 0), 60);
-    placeKnob(delayMix, dlyBot[1].reduced(2, 0), 40);
-    placeKnob(delayDry, dlyBot[2].reduced(2, 0), 60);
-
-    // DYNAMICS: presets, DE-ESS/FOCUS, COLOR/HP/LP/MIX, DISTORSION (presets, tipo, DRIVE/DIST MIX, TONE/BIAS/OUT)
-    const auto d = dynRects(w, h);
-    dynPresetBox.setBounds(d.preset);
-
-    const auto r1 = cellsOf(d.row1, 2, 1);
-    placeKnob(dynDeess, r1[0], 74);
-    placeKnob(dynFocus, r1[1], 74);
-
-    const auto r3 = cellsOf(d.row3, 4, 1);
-    placeKnob(dynColor,   r3[0].reduced(1, 0), 44);
-    placeKnob(dynHpFreq,  r3[1].reduced(1, 0), 44);
-    placeKnob(dynLpFreq,  r3[2].reduced(1, 0), 44);
-    placeKnob(dynMix,     r3[3].reduced(1, 0), 44);
-
-    distPresetBox.setBounds(d.distPreset);
-    distTypeBox.setBounds(d.type);
-
-    const auto da = cellsOf(d.distA, 2, 1);
-    placeKnob(dynDrive,   da[0], 56);
-    placeKnob(dynDistMix, da[1], 56);
-
-    const auto db = cellsOf(d.distB, 3, 1);
-    placeKnob(dynDistTone, db[0], 50);
-    placeKnob(dynDistBias, db[1], 50);
-    placeKnob(dynDistOut,  db[2], 50);
-
-    inGain.slider.setBounds(pad + 4, h - footerH + 8, 52, 52);
-    inGain.label.setBounds(pad + 60, h - footerH + 30, 70, 14);
-    inGain.label.setJustificationType(juce::Justification::left);
-
-    outGain.slider.setBounds(w - pad - 56, h - footerH + 8, 52, 52);
-    outGain.label.setBounds(w - pad - 130, h - footerH + 30, 70, 14);
-    outGain.label.setJustificationType(juce::Justification::right);
-}
+    drawSideMeter(g, { pad / 2, panelTop, sideW - pad, h - panelTop - footerH },
