@@ -64,9 +64,6 @@ private:
     juce::ComboBox delayPresetBox;
     juce::ComboBox distPresetBox;
     juce::ComboBox distTypeBox;
-
-    // Enlaces directos con los parámetros: el combo y el parámetro siempre coinciden
-    std::unique_ptr<juce::ComboBoxParameterAttachment> presetAttachment;
     std::unique_ptr<juce::ComboBoxParameterAttachment> distTypeAttachment;
 
     juce::TextButton compModeBtn[4];
@@ -82,19 +79,23 @@ private:
 
     Knob inGain, outGain;
 
+    // Compresor, gate y saturador
     Knob compThreshold, compRatio, compAttack, compRelease, compMakeup;
     Knob dynGate, gateHyst;
     Knob satDrive, satWarm, satTone, satOut;
 
+    // EQ
     Knob eqFreq[VoxStudioProcessor::numEqBands];
     Knob eqGain[VoxStudioProcessor::numEqBands];
     Knob eqQ[VoxStudioProcessor::numEqBands];
 
+    // Reverb y delay
     Knob sfxDrive;
-    Knob revRoom, revDecay, revDamp, revMix, revPre, revDiff, revEarly;
+    Knob revRoom, revDecay, revDamp, revMix, revPre;
     Knob modRate, modDepth;
     Knob delayMix, delayDry, delayFb, delayDrv, delayDiv;
 
+    // Dynamics y distorsión
     Knob dynDeess, dynFocus, dynColor, dynHpFreq, dynLpFreq, dynMix;
     Knob dynDrive, dynDistMix, dynDistTone, dynDistBias, dynDistOut;
 
