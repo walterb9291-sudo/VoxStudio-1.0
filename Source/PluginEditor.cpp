@@ -90,7 +90,6 @@ namespace
         }
     }
 
-    // Reverb: tipo y sus perillas (tamaño, cola, amortiguación, mezcla, pre-delay, modulación)
     void applyReverbPresetValues(juce::AudioProcessorValueTreeState& s, int i)
     {
         switch (i)
@@ -692,7 +691,6 @@ VoxStudioEditor::VoxStudioEditor(VoxStudioProcessor& p)
     };
     addAndMakeVisible(globalPresetBox);
 
-    // Tipo de reverb: al elegirlo aplica todos sus valores (las perillas se mueven)
     presetBox.setComponentID("TIPO REVERB");
     presetBox.setColour(juce::ComboBox::arrowColourId, Neon::pink);
     presetBox.addItemList(VoxStudioProcessor::reverbPresetNames, 1);
@@ -740,6 +738,7 @@ VoxStudioEditor::VoxStudioEditor(VoxStudioProcessor& p)
     };
     addAndMakeVisible(distPresetBox);
 
+    // TIPO de distorsión: al elegirlo escribe el parámetro con un gesto de usuario
     distTypeBox.setComponentID("TIPO");
     distTypeBox.setColour(juce::ComboBox::arrowColourId, Neon::rose);
     distTypeBox.addItemList(kDistTypes, 1);
@@ -748,7 +747,12 @@ VoxStudioEditor::VoxStudioEditor(VoxStudioProcessor& p)
     distTypeBox.setJustificationType(juce::Justification::centredRight);
     distTypeBox.onChange = [this] {
         if (auto* p = processor.apvts.getParameter("dyn_dist_type"))
-            p->setValueNotifyingHost(p->convertTo0to1((float) (distTypeBox.getSelectedId() - 1)));
+        {
+            const int idx = distTypeBox.getSelectedId() - 1;
+            p->beginChangeGesture();
+            p->setValueNotifyingHost(p->convertTo0to1((float) idx));
+            p->endChangeGesture();
+        }
     };
     addAndMakeVisible(distTypeBox);
 
@@ -1076,7 +1080,8 @@ void VoxStudioEditor::setupPending(Knob& k, const juce::String& text)
     addAndMakeVisible(k.label);
 }
 
-// El timer solo refresca los medidores y los combos de reverb y delay; no reescribe presets
+// El timer refresca medidores y mantiene los combos iguales a sus parámetros
+// (así el TIPO se mueve también con los presets de distorsión y no se revierte)
 void VoxStudioEditor::timerCallback()
 {
     inLevel  = juce::jmax(processor.getInputLevel()  * 0.9f, inLevel  * 0.85f);
@@ -1086,6 +1091,14 @@ void VoxStudioEditor::timerCallback()
     const int activeDiv = (int) processor.apvts.getRawParameterValue("sfx_delay_div")->load();
     if ((int) std::round(delayDiv.slider.getValue()) != activeDiv)
         delayDiv.slider.setValue(activeDiv, juce::dontSendNotification);
+
+    const int distIdx = (int) processor.apvts.getRawParameterValue("dyn_dist_type")->load();
+    if (distTypeBox.getSelectedId() != distIdx + 1)
+        distTypeBox.setSelectedId(distIdx + 1, juce::dontSendNotification);
+
+    const int revIdx = (int) processor.apvts.getRawParameterValue("rev_preset")->load();
+    if (presetBox.getSelectedId() != revIdx + 1)
+        presetBox.setSelectedId(revIdx + 1, juce::dontSendNotification);
 
     repaint();
 }
