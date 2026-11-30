@@ -64,7 +64,6 @@ private:
     juce::ComboBox delayPresetBox;
     juce::ComboBox distPresetBox;
     juce::ComboBox distTypeBox;
-    std::unique_ptr<juce::ComboBoxParameterAttachment> distTypeAttachment;
 
     juce::TextButton compModeBtn[4];
 
@@ -91,7 +90,7 @@ private:
 
     // Reverb y delay
     Knob sfxDrive;
-    Knob revRoom, revDecay, revDamp, revMix, revPre;
+    Knob revRoom, revDecay, revDamp, revMix, revPre, revDiff, revEarly;
     Knob modRate, modDepth;
     Knob delayMix, delayDry, delayFb, delayDrv, delayDiv;
 
