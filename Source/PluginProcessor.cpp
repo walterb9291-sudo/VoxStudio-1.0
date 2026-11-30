@@ -52,6 +52,60 @@ VoxStudioProcessor::VoxStudioProcessor()
 {
     for (auto& s : specBands)
         s.store(0.0f);
+
+    // Restaura lo que se guardó la última vez, antes de que FL muestre la ventana
+    loadBackupState();
+    startTimer(2000);
+}
+
+VoxStudioProcessor::~VoxStudioProcessor()
+{
+    stopTimer();
+    saveBackupState();
+}
+
+juce::File VoxStudioProcessor::backupFile() const
+{
+    return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+        .getChildFile("VoxStudio")
+        .getChildFile("state.xml");
+}
+
+// Guarda solo si algo cambió, para no escribir el disco en cada tick
+void VoxStudioProcessor::saveBackupState()
+{
+    auto state = apvts.copyState();
+    std::unique_ptr<juce::XmlElement> xml(state.createXml());
+    if (xml == nullptr)
+        return;
+
+    const juce::String current = xml->toString();
+    if (current == lastBackupXml)
+        return;
+
+    const juce::File f = backupFile();
+    f.getParentDirectory().createDirectory();
+    if (f.replaceWithText(current))
+        lastBackupXml = current;
+}
+
+void VoxStudioProcessor::loadBackupState()
+{
+    const juce::File f = backupFile();
+    if (! f.existsAsFile())
+        return;
+
+    std::unique_ptr<juce::XmlElement> xml(juce::XmlDocument::parse(f));
+    if (xml != nullptr && xml->hasTagName(apvts.state.getType()))
+    {
+        apvts.replaceState(juce::ValueTree::fromXml(*xml));
+        lastBackupXml = xml->toString();
+    }
+}
+
+void VoxStudioProcessor::timerCallback()
+{
+    saveBackupState();
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout VoxStudioProcessor::createLayout()
@@ -537,7 +591,7 @@ void VoxStudioProcessor::processSFX(juce::AudioBuffer<float>& buffer)
     delayWritePos = (delayWritePos + numSamples) % bufLen;
 }
 
-// Reverb: predelay (REV PRE) y reverb de JUCE sobre una copia; la mezcla con la señal seca la hace MIX
+// Reverb: reverb integrado de JUCE con predelay; la mezcla con la señal seca la hace MIX
 void VoxStudioProcessor::processReverb(juce::AudioBuffer<float>& buffer)
 {
     const int n = buffer.getNumSamples();
