@@ -5,33 +5,9 @@
 
 namespace
 {
-    // Largos base de las 8 líneas de la red (ms), no múltiplos entre sí
-    constexpr float kLineMs[8] = { 31.3f, 37.9f, 43.1f, 47.7f, 53.9f, 59.3f, 64.7f, 71.1f };
-
-    // Difusión de entrada: 4 filtros paso todo (ms)
-    constexpr float kApMs[4] = { 5.3f, 7.9f, 11.3f, 13.7f };
-
     // Carácter por tipo: Room, Hall, Plate, Vocal Space, Shimmer Air
-    constexpr float kTypeSize[5]    = { 0.85f, 1.35f, 0.95f, 0.75f, 1.15f };
-    constexpr float kTypeDiffuse[5] = { 0.60f, 0.75f, 0.90f, 0.55f, 0.80f };
-    constexpr float kTypeDark[5]    = { 0.05f, 0.10f, -0.20f, 0.15f, -0.25f };
-
-    // Hadamard de 8 puntos normalizada (ortogonal: no suma ni pierde energía)
-    void hadamard8(std::array<float, 8>& v)
-    {
-        for (int len = 1; len < 8; len <<= 1)
-            for (int i = 0; i < 8; i += len << 1)
-                for (int j = i; j < i + len; ++j)
-                {
-                    const float a = v[(size_t) j];
-                    const float b = v[(size_t) (j + len)];
-                    v[(size_t) j] = a + b;
-                    v[(size_t) (j + len)] = a - b;
-                }
-
-        for (auto& x : v)
-            x *= 0.35355339f;
-    }
+    constexpr float kTypeSize[5] = { 0.90f, 1.00f, 0.85f, 0.70f, 0.95f };
+    constexpr float kTypeDark[5] = { 0.00f, -0.10f, -0.20f, 0.10f, -0.30f };
 
     // Distorsión: Suave (tanh con sesgo), Cálida (más armónicos pares), Dura (recorte)
     float shapeDist(float x, float amount, int type, float bias)
@@ -87,13 +63,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout VoxStudioProcessor::createLa
     params.push_back(std::make_unique<juce::AudioParameterFloat>("in_gain", "Input",
         juce::NormalisableRange<float>(-24.0f, 12.0f, 0.1f), 0.0f));
 
-    // Gate
     params.push_back(std::make_unique<juce::AudioParameterFloat>("dyn_gate", "Gate",
         juce::NormalisableRange<float>(-80.0f, 0.0f, 0.1f), -50.0f));
     params.push_back(std::make_unique<juce::AudioParameterFloat>("dyn_hyst", "Hysteresis",
         juce::NormalisableRange<float>(0.0f, 12.0f, 0.1f), 6.0f));
 
-    // DYNAMICS
     params.push_back(std::make_unique<juce::AudioParameterFloat>("dyn_deess", "De-Ess",
         juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.0f));
     params.push_back(std::make_unique<juce::AudioParameterFloat>("dyn_focus", "Focus",
@@ -107,7 +81,6 @@ juce::AudioProcessorValueTreeState::ParameterLayout VoxStudioProcessor::createLa
     params.push_back(std::make_unique<juce::AudioParameterFloat>("dyn_mix", "Dyn Mix",
         juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 1.0f));
 
-    // Distorsión
     params.push_back(std::make_unique<juce::AudioParameterFloat>("dyn_drive", "Dyn Drive",
         juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.0f));
     params.push_back(std::make_unique<juce::AudioParameterChoice>("dyn_dist_type", "Dist Type",
@@ -121,7 +94,6 @@ juce::AudioProcessorValueTreeState::ParameterLayout VoxStudioProcessor::createLa
     params.push_back(std::make_unique<juce::AudioParameterFloat>("dyn_dist_out", "Dist Out",
         juce::NormalisableRange<float>(-12.0f, 6.0f, 0.1f), 0.0f));
 
-    // Compresor
     params.push_back(std::make_unique<juce::AudioParameterFloat>("comp_threshold", "Threshold",
         juce::NormalisableRange<float>(-60.0f, 0.0f, 0.1f), -18.0f));
     params.push_back(std::make_unique<juce::AudioParameterFloat>("comp_ratio", "Ratio",
@@ -133,7 +105,6 @@ juce::AudioProcessorValueTreeState::ParameterLayout VoxStudioProcessor::createLa
     params.push_back(std::make_unique<juce::AudioParameterFloat>("comp_makeup", "Makeup",
         juce::NormalisableRange<float>(0.0f, 24.0f, 0.1f), 0.0f));
 
-    // EQ
     const float defFreq[] = { 120.0f, 500.0f, 2500.0f, 8000.0f, 300.0f, 5000.0f };
     for (int b = 0; b < VoxStudioProcessor::numEqBands; ++b)
     {
@@ -146,7 +117,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout VoxStudioProcessor::createLa
             juce::NormalisableRange<float>(0.1f, 10.0f, 0.01f, 0.5f), 1.0f));
     }
 
-    // Reverb (rev_diff y rev_early se conservan por compatibilidad, pero no se usan)
+    // Reverb: rev_diff, rev_early, mod_rate y mod_depth se conservan para que el editor no falle, pero no se usan
     params.push_back(std::make_unique<juce::AudioParameterFloat>("rev_room", "Room Size",
         juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.5f));
     params.push_back(std::make_unique<juce::AudioParameterFloat>("rev_decay", "Decay",
@@ -167,7 +138,6 @@ juce::AudioProcessorValueTreeState::ParameterLayout VoxStudioProcessor::createLa
     params.push_back(std::make_unique<juce::AudioParameterFloat>("mod_depth", "Mod Depth",
         juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.35f));
 
-    // Saturador
     params.push_back(std::make_unique<juce::AudioParameterFloat>("sat_drive", "Sat Drive",
         juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.0f));
     params.push_back(std::make_unique<juce::AudioParameterFloat>("sat_warm", "Sat Warm",
@@ -177,7 +147,6 @@ juce::AudioProcessorValueTreeState::ParameterLayout VoxStudioProcessor::createLa
     params.push_back(std::make_unique<juce::AudioParameterFloat>("sat_out", "Sat Out",
         juce::NormalisableRange<float>(-12.0f, 6.0f, 0.1f), 0.0f));
 
-    // Delay
     params.push_back(std::make_unique<juce::AudioParameterFloat>("sfx_drive", "Drive",
         juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.0f));
     params.push_back(std::make_unique<juce::AudioParameterFloat>("sfx_delay", "Delay Wet",
@@ -223,6 +192,8 @@ void VoxStudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     sideBuffer.clear();
     compInBuffer.setSize(2, blk);
     compInBuffer.clear();
+    revBuffer.setSize(2, blk);
+    revBuffer.clear();
 
     deEsserEnv = 0.0f;
     compEnvDb = 0.0f;
@@ -238,23 +209,10 @@ void VoxStudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     delayBuffer.clear();
     delayWritePos = 0;
 
-    for (int i = 0; i < kFdn; ++i)
-    {
-        fdnBuf[(size_t) i].assign((size_t) (sampleRate * 0.2) + 64, 0.0f);
-        fdnWrite[(size_t) i] = 0;
-        fdnLp[(size_t) i] = 0.0f;
-    }
-
-    for (int k = 0; k < 4; ++k)
-    {
-        apBuf[(size_t) k].assign((size_t) juce::jmax(4.0, kApMs[k] * 0.001 * sampleRate), 0.0f);
-        apIdx[(size_t) k] = 0;
-    }
-
-    preBuf.assign((size_t) (sampleRate * 0.25) + 4, 0.0f);
-    preWrite = 0;
-    revHpState = 0.0f;
-    revLfo = 0.0;
+    reverbDsp.prepare(spec);
+    reverbDsp.reset();
+    preDelay.prepare(spec);
+    preDelay.reset();
 
     fftFill = 0;
 
@@ -401,7 +359,6 @@ void VoxStudioProcessor::processDeEsser(juce::AudioBuffer<float>& buffer)
     }
 }
 
-// DYNAMICS: drive, distorsión (tipo, tono, sesgo, salida y mezcla), color, filtros y mezcla general
 void VoxStudioProcessor::processDynModule(juce::AudioBuffer<float>& buffer)
 {
     const int n = buffer.getNumSamples();
@@ -466,7 +423,6 @@ void VoxStudioProcessor::processDynModule(juce::AudioBuffer<float>& buffer)
     }
 }
 
-// Saturador: sesgo asimétrico (armónicos pares), calidez de graves y balance de agudos
 void VoxStudioProcessor::processSaturator(juce::AudioBuffer<float>& buffer)
 {
     const int n = buffer.getNumSamples();
@@ -581,127 +537,51 @@ void VoxStudioProcessor::processSFX(juce::AudioBuffer<float>& buffer)
     delayWritePos = (delayWritePos + numSamples) % bufLen;
 }
 
-// Reverb: filtro de entrada, predelay, difusión (4 paso todo) y red de 8 líneas
-// con mezcla Hadamard, amortiguación en cada vuelta y realimentación acotada por DECAY.
-// Procesa la mezcla seca/húmeda por sí mismo, usando REV MIX.
+// Reverb: predelay (REV PRE) y reverb de JUCE sobre una copia; la mezcla con la señal seca la hace MIX
 void VoxStudioProcessor::processReverb(juce::AudioBuffer<float>& buffer)
 {
     const int n = buffer.getNumSamples();
-    if (n == 0 || buffer.getNumChannels() < 2 || fdnBuf[0].empty() || preBuf.empty())
+    if (n == 0 || buffer.getNumChannels() < 2)
         return;
+
+    if (revBuffer.getNumSamples() < n)
+        revBuffer.setSize(2, n, false, false, true);
 
     const int pIdx = juce::jlimit(0, 4, (int) apvts.getRawParameterValue("rev_preset")->load());
     const float room  = apvts.getRawParameterValue("rev_room")->load();
-    const float decay = juce::jmax(0.1f, apvts.getRawParameterValue("rev_decay")->load());
+    const float decay = apvts.getRawParameterValue("rev_decay")->load();
     const float damp  = apvts.getRawParameterValue("rev_damp")->load();
     const float mix   = apvts.getRawParameterValue("rev_mix")->load();
     const float preMs = apvts.getRawParameterValue("rev_pre")->load();
-    const float rate  = apvts.getRawParameterValue("mod_rate")->load();
-    const float depth = apvts.getRawParameterValue("mod_depth")->load();
 
-    const float sr    = (float) currentSampleRate;
-    const float scale = (0.5f + room) * kTypeSize[pIdx];
+    const float decayN = juce::jlimit(0.0f, 1.0f, (decay - 0.1f) / 4.9f);
+    const float size   = juce::jlimit(0.0f, 1.0f, room * kTypeSize[pIdx] * 0.8f + decayN * 0.2f);
 
-    // Largo de cada línea y su ganancia: -60 dB tras "decay" segundos
-    std::array<float, kFdn> lineLen {};
-    std::array<float, kFdn> lineGain {};
-    for (int i = 0; i < kFdn; ++i)
+    juce::dsp::Reverb::Parameters rp;
+    rp.roomSize   = size;
+    rp.damping    = juce::jlimit(0.0f, 1.0f, damp + kTypeDark[pIdx]);
+    rp.wetLevel   = 1.0f;
+    rp.dryLevel   = 0.0f;
+    rp.width      = 1.0f;
+    rp.freezeMode = 0.0f;
+    reverbDsp.setParameters(rp);
+
+    preDelay.setDelay(juce::jmax(0.0f, preMs * 0.001f * (float) currentSampleRate));
+
+    for (int ch = 0; ch < 2; ++ch)
+        revBuffer.copyFrom(ch, 0, buffer, ch, 0, n);
+
+    float* wetPtrs[2] = { revBuffer.getWritePointer(0), revBuffer.getWritePointer(1) };
+    juce::dsp::AudioBlock<float> wetBlock(wetPtrs, 2, (size_t) n);
+    juce::dsp::ProcessContextReplacing<float> wetCtx(wetBlock);
+
+    preDelay.process(wetCtx);
+    reverbDsp.process(wetCtx);
+
+    for (int ch = 0; ch < 2; ++ch)
     {
-        const float maxLen = (float) fdnBuf[(size_t) i].size() - 8.0f;
-        lineLen[(size_t) i] = juce::jlimit(8.0f, maxLen, kLineMs[i] * 0.001f * sr * scale);
-        lineGain[(size_t) i] = std::pow(10.0f, -3.0f * lineLen[(size_t) i] / (decay * sr));
-    }
-
-    // Amortiguación: damp alto = cola más oscura (coeficiente bajo del paso bajo)
-    const float lpK = juce::jmap(juce::jlimit(0.0f, 1.0f, damp + kTypeDark[pIdx]), 0.0f, 1.0f, 0.92f, 0.12f);
-
-    const float apG     = 0.35f + 0.35f * kTypeDiffuse[pIdx];
-    const float modAmp  = depth * 0.0012f * sr;
-    const float twoPi   = 2.0f * juce::MathConstants<float>::pi;
-    const float lfoInc  = twoPi * rate / sr;
-    const float hpA     = std::exp(-twoPi * 120.0f / sr);
-
-    const int preSize = (int) preBuf.size();
-    const int preLen  = juce::jlimit(0, preSize - 2, (int) (preMs * 0.001f * sr));
-
-    float* L = buffer.getWritePointer(0);
-    float* R = buffer.getWritePointer(1);
-
-    for (int s = 0; s < n; ++s)
-    {
-        const float dryL = L[s];
-        const float dryR = R[s];
-        const float x = 0.5f * (dryL + dryR);
-
-        // Filtro paso alto de entrada
-        revHpState = hpA * revHpState + (1.0f - hpA) * x;
-        const float xin = x - revHpState;
-
-        // Predelay
-        preBuf[(size_t) preWrite] = xin;
-        int pr = preWrite - preLen;
-        if (pr < 0)
-            pr += preSize;
-        float d = preBuf[(size_t) pr];
-        preWrite = (preWrite + 1) % preSize;
-
-        // Difusión: 4 filtros paso todo en serie
-        for (int k = 0; k < 4; ++k)
-        {
-            auto& b = apBuf[(size_t) k];
-            const int bs = (int) b.size();
-            const int ix = apIdx[(size_t) k];
-            const float delayed = b[(size_t) ix];
-            const float out = -apG * d + delayed;
-            b[(size_t) ix] = d + apG * out;
-            apIdx[(size_t) k] = (ix + 1) % bs;
-            d = out;
-        }
-
-        // Lectura de las 8 líneas, con modulación leve, interpolación y amortiguación
-        std::array<float, kFdn> taps {};
-        for (int i = 0; i < kFdn; ++i)
-        {
-            auto& b = fdnBuf[(size_t) i];
-            const int bs = (int) b.size();
-            const float mod = modAmp * std::sin((float) revLfo + 0.9f * (float) i);
-            const float dl  = juce::jlimit(2.0f, (float) bs - 3.0f, lineLen[(size_t) i] + mod);
-            const int di    = (int) dl;
-            const float fr  = dl - (float) di;
-
-            int r0 = fdnWrite[(size_t) i] - di;
-            if (r0 < 0)
-                r0 += bs;
-            int r1 = r0 - 1;
-            if (r1 < 0)
-                r1 += bs;
-
-            const float v = b[(size_t) r0] * (1.0f - fr) + b[(size_t) r1] * fr;
-            fdnLp[(size_t) i] += lpK * (v - fdnLp[(size_t) i]);
-            taps[(size_t) i] = fdnLp[(size_t) i];
-        }
-
-        // Realimentación: mezcla Hadamard y ganancia por línea
-        std::array<float, kFdn> mixed = taps;
-        hadamard8(mixed);
-
-        for (int i = 0; i < kFdn; ++i)
-        {
-            auto& b = fdnBuf[(size_t) i];
-            const int bs = (int) b.size();
-            b[(size_t) fdnWrite[(size_t) i]] = d * 0.35f + lineGain[(size_t) i] * mixed[(size_t) i];
-            fdnWrite[(size_t) i] = (fdnWrite[(size_t) i] + 1) % bs;
-        }
-
-        const float wetL = (taps[0] + taps[2] + taps[4] + taps[6]) * 0.3f;
-        const float wetR = (taps[1] + taps[3] + taps[5] + taps[7]) * 0.3f;
-
-        L[s] = dryL * (1.0f - mix) + wetL * mix;
-        R[s] = dryR * (1.0f - mix) + wetR * mix;
-
-        revLfo += lfoInc;
-        if (revLfo > twoPi)
-            revLfo -= twoPi;
+        buffer.applyGain(ch, 0, n, 1.0f - mix);
+        buffer.addFrom(ch, 0, revBuffer, ch, 0, n, mix);
     }
 }
 
@@ -767,7 +647,6 @@ void VoxStudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mi
         return;
     }
 
-    // Por si el host manda bloques más grandes que los preparados
     if (dynDryBuffer.getNumSamples() < n)
         dynDryBuffer.setSize(2, n, false, false, true);
     if (sideBuffer.getNumSamples() < n)
@@ -785,7 +664,6 @@ void VoxStudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mi
     processDeEsser(buffer);
     processDynModule(buffer);
 
-    // Compresor con reducción real: compara el RMS de entrada y de salida del compresor
     updateCompressor();
     for (int ch = 0; ch < 2; ++ch)
         compInBuffer.copyFrom(ch, 0, buffer, ch, 0, n);
