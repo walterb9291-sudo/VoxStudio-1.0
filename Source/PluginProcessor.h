@@ -96,17 +96,10 @@ private:
     juce::AudioBuffer<float> delayBuffer;
     int delayWritePos = 0;
 
-    // Reverb: filtro de entrada, predelay, difusión y red de 8 líneas
-    static constexpr int kFdn = 8;
-    std::array<std::vector<float>, kFdn> fdnBuf;
-    std::array<int, kFdn> fdnWrite {};
-    std::array<float, kFdn> fdnLp {};
-    std::array<std::vector<float>, 4> apBuf;
-    std::array<int, 4> apIdx {};
-    std::vector<float> preBuf;
-    int preWrite = 0;
-    float revHpState = 0.0f;
-    double revLfo = 0.0;
+    // Reverb: reverb integrado de JUCE, predelay y buffer húmedo
+    juce::dsp::Reverb reverbDsp;
+    juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::Linear> preDelay { 96000 };
+    juce::AudioBuffer<float> revBuffer;
 
     juce::dsp::FFT fft { 11 };
     juce::dsp::WindowingFunction<float> fftWindow { 2048, juce::dsp::WindowingFunction<float>::hann };
