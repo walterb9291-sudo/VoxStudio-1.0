@@ -1,6 +1,8 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include <array>
+#include <vector>
 
 class VoxStudioProcessor : public juce::AudioProcessor
 {
@@ -57,9 +59,7 @@ private:
     void processDynModule(juce::AudioBuffer<float>& buffer);
     void processSaturator(juce::AudioBuffer<float>& buffer);
     void processSFX(juce::AudioBuffer<float>& buffer);
-    void processPreDelay(juce::AudioBuffer<float>& buffer);
-    void processReverbWithPreDelay(juce::AudioBuffer<float>& buffer);
-    void runFdnReverb(juce::AudioBuffer<float>& buffer);
+    void processReverb(juce::AudioBuffer<float>& buffer);
     void pushSpectrum(const juce::AudioBuffer<float>& buffer);
     double delayTimeMs() const;
 
@@ -75,13 +75,14 @@ private:
     using FilterBand = juce::dsp::ProcessorDuplicator<Filter, juce::dsp::IIR::Coefficients<float>>;
     std::array<FilterBand, numEqBands> eqBands;
     FilterBand deEsserBand;
-
     FilterBand dynColorBand;
     FilterBand dynHpBand;
     FilterBand dynLpBand;
-    juce::AudioBuffer<float> dynDryBuffer;
 
-    // Estados de distorsión y saturador
+    juce::AudioBuffer<float> dynDryBuffer;
+    juce::AudioBuffer<float> sideBuffer;
+    juce::AudioBuffer<float> compInBuffer;
+
     float distToneState[2] { 0.0f, 0.0f };
     float satLpState[2] { 0.0f, 0.0f };
     float satToneState[2] { 0.0f, 0.0f };
@@ -89,33 +90,23 @@ private:
     float gateEnv = 0.0f;
     float gateGainSm = 0.0f;
     bool gateOpenState = false;
-
     float deEsserEnv = 0.0f;
-    juce::AudioBuffer<float> sideBuffer;
-
-    // Compresor: copia de la entrada para medir la reducción real
-    juce::AudioBuffer<float> compInBuffer;
     float compEnvDb = 0.0f;
 
     juce::AudioBuffer<float> delayBuffer;
     int delayWritePos = 0;
 
-    juce::AudioBuffer<float> preDelayBuffer;
-    int preDelayWritePos = 0;
-    juce::AudioBuffer<float> revSendBuffer;
-    double lfoPhase = 0.0;
-
-    // Reverb: difusión, reflexiones tempranas y red de 8 líneas
-    static constexpr int kFdnLines = 8;
-    std::array<std::vector<float>, kFdnLines> fdnBuf;
-    std::array<int, kFdnLines> fdnWrite {};
-    std::array<float, kFdnLines> fdnDamp {};
+    // Reverb: filtro de entrada, predelay, difusión y red de 8 líneas
+    static constexpr int kFdn = 8;
+    std::array<std::vector<float>, kFdn> fdnBuf;
+    std::array<int, kFdn> fdnWrite {};
+    std::array<float, kFdn> fdnLp {};
     std::array<std::vector<float>, 4> apBuf;
     std::array<int, 4> apIdx {};
-    std::vector<float> earlyBuf;
-    int earlyIdx = 0;
-    std::array<float, 2> reverbHpState { 0.0f, 0.0f };
-    double lfoPhaseRev = 0.0;
+    std::vector<float> preBuf;
+    int preWrite = 0;
+    float revHpState = 0.0f;
+    double revLfo = 0.0;
 
     juce::dsp::FFT fft { 11 };
     juce::dsp::WindowingFunction<float> fftWindow { 2048, juce::dsp::WindowingFunction<float>::hann };
