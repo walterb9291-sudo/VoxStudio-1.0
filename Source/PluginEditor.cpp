@@ -90,25 +90,30 @@ namespace
         }
     }
 
-    // Reverb: tipo y sus perillas (tamaño, cola, amortiguación, mezcla, pre-delay y modulación)
+    // Reverb: tipo y todas sus perillas (tamaño, cola, brillo, difusión, tempranas, pre-delay y modulación)
     void applyReverbPresetValues(juce::AudioProcessorValueTreeState& s, int i)
     {
         switch (i)
         {
             case 0: applyValues(s, { { "rev_preset", 0.0f }, { "rev_room", 0.35f }, { "rev_decay", 0.9f },
                                      { "rev_damp", 0.55f }, { "rev_mix", 0.20f }, { "rev_pre", 5.0f },
+                                     { "rev_diff", 0.50f }, { "rev_early", 0.50f },
                                      { "mod_rate", 0.6f }, { "mod_depth", 0.20f } }); break;
             case 1: applyValues(s, { { "rev_preset", 1.0f }, { "rev_room", 0.80f }, { "rev_decay", 3.0f },
                                      { "rev_damp", 0.40f }, { "rev_mix", 0.25f }, { "rev_pre", 25.0f },
+                                     { "rev_diff", 0.80f }, { "rev_early", 0.25f },
                                      { "mod_rate", 0.4f }, { "mod_depth", 0.15f } }); break;
             case 2: applyValues(s, { { "rev_preset", 2.0f }, { "rev_room", 0.55f }, { "rev_decay", 2.0f },
                                      { "rev_damp", 0.15f }, { "rev_mix", 0.25f }, { "rev_pre", 10.0f },
+                                     { "rev_diff", 0.95f }, { "rev_early", 0.10f },
                                      { "mod_rate", 0.9f }, { "mod_depth", 0.30f } }); break;
             case 3: applyValues(s, { { "rev_preset", 3.0f }, { "rev_room", 0.45f }, { "rev_decay", 1.6f },
                                      { "rev_damp", 0.70f }, { "rev_mix", 0.20f }, { "rev_pre", 30.0f },
+                                     { "rev_diff", 0.70f }, { "rev_early", 0.40f },
                                      { "mod_rate", 0.5f }, { "mod_depth", 0.25f } }); break;
             default: applyValues(s, { { "rev_preset", 4.0f }, { "rev_room", 0.90f }, { "rev_decay", 4.0f },
                                       { "rev_damp", 0.10f }, { "rev_mix", 0.30f }, { "rev_pre", 40.0f },
+                                      { "rev_diff", 0.90f }, { "rev_early", 0.20f },
                                       { "mod_rate", 1.5f }, { "mod_depth", 0.50f } }); break;
         }
     }
@@ -750,14 +755,17 @@ VoxStudioEditor::VoxStudioEditor(VoxStudioProcessor& p)
     };
     addAndMakeVisible(distPresetBox);
 
-    // TIPO de distorsión: enlazado al parámetro, así se puede cambiar a mano y el preset también lo mueve
     distTypeBox.setComponentID("TIPO");
     distTypeBox.setColour(juce::ComboBox::arrowColourId, Neon::rose);
     distTypeBox.addItemList(kDistTypes, 1);
+    distTypeBox.setSelectedId((int) processor.apvts.getRawParameterValue("dyn_dist_type")->load() + 1,
+                              juce::dontSendNotification);
     distTypeBox.setJustificationType(juce::Justification::centredRight);
+    distTypeBox.onChange = [this] {
+        if (auto* p = processor.apvts.getParameter("dyn_dist_type"))
+            p->setValueNotifyingHost(p->convertTo0to1((float) (distTypeBox.getSelectedId() - 1)));
+    };
     addAndMakeVisible(distTypeBox);
-    distTypeAttachment = std::make_unique<juce::ComboBoxParameterAttachment>(
-        *processor.apvts.getParameter("dyn_dist_type"), distTypeBox, nullptr);
 
     for (int m = 0; m < 4; ++m)
     {
@@ -888,6 +896,12 @@ VoxStudioEditor::VoxStudioEditor(VoxStudioProcessor& p)
     setupKnob(revPre, "rev_pre", "PRE");
     revPre.slider.textFromValueFunction = [](double v) { return juce::String(v, 0) + " ms"; };
 
+    setupKnob(revDiff, "rev_diff", "DIFF");
+    revDiff.slider.textFromValueFunction = [](double v) { return juce::String(v * 100.0, 0); };
+
+    setupKnob(revEarly, "rev_early", "EARLY");
+    revEarly.slider.textFromValueFunction = [](double v) { return juce::String(v * 100.0, 0); };
+
     setupKnob(modRate, "mod_rate", "RATE");
     modRate.slider.textFromValueFunction = [](double v) { return juce::String(v, 2) + " Hz"; };
 
@@ -899,6 +913,8 @@ VoxStudioEditor::VoxStudioEditor(VoxStudioProcessor& p)
     tint(revDamp,  Neon::pink);
     tint(revMix,   Neon::pink);
     tint(revPre,   Neon::pink);
+    tint(revDiff,  Neon::pink);
+    tint(revEarly, Neon::pink);
     tint(modRate,  Neon::pink);
     tint(modDepth, Neon::pink);
 
@@ -1093,10 +1109,13 @@ void VoxStudioEditor::timerCallback()
     if ((int) std::round(delayDiv.slider.getValue()) != activeDiv)
         delayDiv.slider.setValue(activeDiv, juce::dontSendNotification);
 
-    // Mantiene el combo de reverb igual al parámetro (también al abrir el plugin)
     const int revIdx = (int) processor.apvts.getRawParameterValue("rev_preset")->load();
     if (presetBox.getSelectedId() != revIdx + 1)
         presetBox.setSelectedId(revIdx + 1, juce::dontSendNotification);
+
+    const int distIdx = (int) processor.apvts.getRawParameterValue("dyn_dist_type")->load();
+    if (distTypeBox.getSelectedId() != distIdx + 1)
+        distTypeBox.setSelectedId(distIdx + 1, juce::dontSendNotification);
 
     repaint();
 }
@@ -1415,17 +1434,19 @@ void VoxStudioEditor::resized()
     presetBox.setBounds(p2.removeFromTop(28).reduced(4, 2));
     p2.removeFromTop(4);
 
-    const auto row1 = cellsOf(p2.removeFromTop(64), 4, 1);
-    placeKnob(revRoom,  row1[0].reduced(2, 0), 46);
-    placeKnob(revDecay, row1[1].reduced(2, 0), 46);
-    placeKnob(revDamp,  row1[2].reduced(2, 0), 46);
-    placeKnob(revMix,   row1[3].reduced(2, 0), 46);
+    const auto row1 = cellsOf(p2.removeFromTop(52), 4, 1);
+    placeKnob(revRoom,  row1[0].reduced(2, 0), 40);
+    placeKnob(revDecay, row1[1].reduced(2, 0), 40);
+    placeKnob(revDamp,  row1[2].reduced(2, 0), 40);
+    placeKnob(revMix,   row1[3].reduced(2, 0), 40);
     p2.removeFromTop(4);
 
-    const auto row2 = cellsOf(p2.removeFromTop(64), 3, 1);
-    placeKnob(revPre,   row2[0].reduced(2, 0), 44);
-    placeKnob(modRate,  row2[1].reduced(2, 0), 44);
-    placeKnob(modDepth, row2[2].reduced(2, 0), 44);
+    const auto row2 = cellsOf(p2.removeFromTop(52), 5, 1);
+    placeKnob(revPre,   row2[0].reduced(1, 0), 36);
+    placeKnob(revDiff,  row2[1].reduced(1, 0), 36);
+    placeKnob(revEarly, row2[2].reduced(1, 0), 36);
+    placeKnob(modRate,  row2[3].reduced(1, 0), 36);
+    placeKnob(modDepth, row2[4].reduced(1, 0), 36);
     p2.removeFromTop(4);
 
     delayPresetBox.setBounds(p2.removeFromTop(28).reduced(4, 2));
