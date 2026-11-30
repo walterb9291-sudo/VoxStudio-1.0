@@ -4,11 +4,12 @@
 #include <array>
 #include <vector>
 
-class VoxStudioProcessor : public juce::AudioProcessor
+class VoxStudioProcessor : public juce::AudioProcessor,
+                           private juce::Timer
 {
 public:
     VoxStudioProcessor();
-    ~VoxStudioProcessor() override = default;
+    ~VoxStudioProcessor() override;
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -49,6 +50,13 @@ public:
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+
+    // Copia de seguridad del estado en un archivo del usuario
+    void timerCallback() override;
+    void saveBackupState();
+    void loadBackupState();
+    juce::File backupFile() const;
+    juce::String lastBackupXml;
 
     void updateCompressor();
     void updateEq();
