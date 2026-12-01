@@ -514,6 +514,7 @@ namespace
                    juce::Justification::right, false);
     }
 
+    // Perilla metálica: sombra, aro de aluminio con estrías, pista, arco de valor, tapa brillante y puntero
     void drawAnalogKnob(juce::Graphics& g, float cx, float cy, float radius,
                         float sliderPos, float startAngle, float endAngle, juce::Colour accent)
     {
@@ -738,7 +739,6 @@ VoxStudioEditor::VoxStudioEditor(VoxStudioProcessor& p)
     };
     addAndMakeVisible(distPresetBox);
 
-    // TIPO de distorsión: al elegirlo escribe el parámetro con un gesto de usuario
     distTypeBox.setComponentID("TIPO");
     distTypeBox.setColour(juce::ComboBox::arrowColourId, Neon::rose);
     distTypeBox.addItemList(kDistTypes, 1);
@@ -885,11 +885,15 @@ VoxStudioEditor::VoxStudioEditor(VoxStudioProcessor& p)
     setupKnob(revPre, "rev_pre", "PRE");
     revPre.slider.textFromValueFunction = [](double v) { return juce::String(v, 0) + " ms"; };
 
+    // RATE y DEPTH: siguen en el procesador (los presets los mueven), pero no se muestran
     setupKnob(modRate, "mod_rate", "RATE");
     modRate.slider.textFromValueFunction = [](double v) { return juce::String(v, 2) + " Hz"; };
-
     setupKnob(modDepth, "mod_depth", "DEPTH");
     modDepth.slider.textFromValueFunction = [](double v) { return juce::String(v * 100.0, 0) + "%"; };
+    modRate.slider.setVisible(false);
+    modRate.label.setVisible(false);
+    modDepth.slider.setVisible(false);
+    modDepth.label.setVisible(false);
 
     tint(revRoom,  Neon::pink);
     tint(revDecay, Neon::pink);
@@ -1040,6 +1044,7 @@ void VoxStudioEditor::syncPresetBoxes(int globalIndex)
     highlightCompMode(gp.mode);
 }
 
+// Marca el modo activo del compresor (botón encendido, los demás apagados)
 void VoxStudioEditor::highlightCompMode(int mode)
 {
     for (int m = 0; m < 4; ++m)
@@ -1080,8 +1085,6 @@ void VoxStudioEditor::setupPending(Knob& k, const juce::String& text)
     addAndMakeVisible(k.label);
 }
 
-// El timer refresca medidores y mantiene los combos iguales a sus parámetros
-// (así el TIPO se mueve también con los presets de distorsión y no se revierte)
 void VoxStudioEditor::timerCallback()
 {
     inLevel  = juce::jmax(processor.getInputLevel()  * 0.9f, inLevel  * 0.85f);
@@ -1358,7 +1361,7 @@ void VoxStudioEditor::resized()
     globalPresetBox.setBounds(c2.getX(), 18, c3.getX() - c2.getX() - 10, 26);
     bypassButton.setBounds(c3.getX(), 18, c3.getWidth(), 26);
 
-    // COMPRESOR
+    // COMPRESOR: modos, umbral y perillas
     const auto cr = compRects(w, h);
     const auto ci = cr.comp;
 
@@ -1407,7 +1410,7 @@ void VoxStudioEditor::resized()
         placeKnob(eqGain[b], halves[1], knobSize);
     }
 
-    // REVERB · DELAY
+    // REVERB · DELAY: DRIVE, tipo, ROOM/DECAY/DAMP/MIX y PRE centrado (RATE y DEPTH ocultos)
     auto p2 = innerRect(panelRect(2, w, h));
     placeKnob(sfxDrive, p2.removeFromTop(84), 72);
     presetBox.setBounds(p2.removeFromTop(28).reduced(4, 2));
@@ -1420,10 +1423,8 @@ void VoxStudioEditor::resized()
     placeKnob(revMix,   row1[3].reduced(2, 0), 46);
     p2.removeFromTop(4);
 
-    const auto row2 = cellsOf(p2.removeFromTop(64), 3, 1);
-    placeKnob(revPre,   row2[0].reduced(2, 0), 44);
-    placeKnob(modRate,  row2[1].reduced(2, 0), 44);
-    placeKnob(modDepth, row2[2].reduced(2, 0), 44);
+    const auto row2 = cellsOf(p2.removeFromTop(64), 1, 1);
+    placeKnob(revPre, row2[0].reduced(70, 0), 44);
     p2.removeFromTop(4);
 
     delayPresetBox.setBounds(p2.removeFromTop(28).reduced(4, 2));
