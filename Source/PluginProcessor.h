@@ -2,16 +2,13 @@
 
 #include <JuceHeader.h>
 #include <array>
-#include <atomic>
 #include <vector>
 
-class VoxStudioProcessor : public juce::AudioProcessor,
-                           private juce::Timer,
-                           private juce::ValueTree::Listener
+class VoxStudioProcessor : public juce::AudioProcessor
 {
 public:
     VoxStudioProcessor();
-    ~VoxStudioProcessor() override;
+    ~VoxStudioProcessor() override = default;
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -52,15 +49,6 @@ public:
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
-
-    // Copia de seguridad del estado (solo se guarda si el usuario cambió algo)
-    void timerCallback() override;
-    void valueTreePropertyChanged(juce::ValueTree&, const juce::Identifier&) override;
-    void saveBackupState();
-    void loadBackupState();
-    juce::File backupFile() const;
-    juce::String lastBackupXml;
-    std::atomic<bool> stateDirty { false };
 
     void updateCompressor();
     void updateEq();
