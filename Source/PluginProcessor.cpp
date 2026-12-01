@@ -53,14 +53,18 @@ VoxStudioProcessor::VoxStudioProcessor()
     for (auto& s : specBands)
         s.store(0.0f);
 
-    // Restaura lo que se guardó la última vez, antes de que FL muestre la ventana
+    // Restaura el estado guardado antes de que FL muestre la ventana.
+    // Se hace antes de escuchar cambios, así la carga no cuenta como cambio del usuario.
     loadBackupState();
+    apvts.state.addListener(this);
+    stateDirty = false;
     startTimer(2000);
 }
 
 VoxStudioProcessor::~VoxStudioProcessor()
 {
     stopTimer();
+    apvts.state.removeListener(this);
     saveBackupState();
 }
 
@@ -71,9 +75,18 @@ juce::File VoxStudioProcessor::backupFile() const
         .getChildFile("state.xml");
 }
 
-// Guarda solo si algo cambió, para no escribir el disco en cada tick
+void VoxStudioProcessor::valueTreePropertyChanged(juce::ValueTree&, const juce::Identifier&)
+{
+    stateDirty = true;
+}
+
+// Solo guarda si el usuario cambió algo en ESTA instancia.
+// Así una instancia vacía (de escaneo o del mixer) no sobrescribe el archivo con valores por defecto.
 void VoxStudioProcessor::saveBackupState()
 {
+    if (! stateDirty.load())
+        return;
+
     auto state = apvts.copyState();
     std::unique_ptr<juce::XmlElement> xml(state.createXml());
     if (xml == nullptr)
@@ -81,12 +94,18 @@ void VoxStudioProcessor::saveBackupState()
 
     const juce::String current = xml->toString();
     if (current == lastBackupXml)
+    {
+        stateDirty = false;
         return;
+    }
 
     const juce::File f = backupFile();
     f.getParentDirectory().createDirectory();
     if (f.replaceWithText(current))
+    {
         lastBackupXml = current;
+        stateDirty = false;
+    }
 }
 
 void VoxStudioProcessor::loadBackupState()
@@ -171,7 +190,6 @@ juce::AudioProcessorValueTreeState::ParameterLayout VoxStudioProcessor::createLa
             juce::NormalisableRange<float>(0.1f, 10.0f, 0.01f, 0.5f), 1.0f));
     }
 
-    // Reverb: rev_diff, rev_early, mod_rate y mod_depth se conservan para que el editor no falle, pero no se usan
     params.push_back(std::make_unique<juce::AudioParameterFloat>("rev_room", "Room Size",
         juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.5f));
     params.push_back(std::make_unique<juce::AudioParameterFloat>("rev_decay", "Decay",
@@ -591,7 +609,6 @@ void VoxStudioProcessor::processSFX(juce::AudioBuffer<float>& buffer)
     delayWritePos = (delayWritePos + numSamples) % bufLen;
 }
 
-// Reverb: reverb integrado de JUCE con predelay; la mezcla con la señal seca la hace MIX
 void VoxStudioProcessor::processReverb(juce::AudioBuffer<float>& buffer)
 {
     const int n = buffer.getNumSamples();
