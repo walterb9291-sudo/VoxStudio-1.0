@@ -9,6 +9,9 @@ namespace
     constexpr float kTypeSize[5] = { 0.90f, 1.00f, 0.85f, 0.70f, 0.95f };
     constexpr float kTypeDark[5] = { 0.00f, -0.10f, -0.20f, 0.10f, -0.30f };
 
+    // Tipos de filtro del EQ por banda
+    const juce::StringArray kEqTypeNames { "Campana", "Shelf", "Paso alto" };
+
     // Distorsión: Suave (tanh con sesgo), Cálida (más armónicos pares), Dura (recorte)
     float shapeDist(float x, float amount, int type, float bias)
     {
@@ -115,6 +118,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout VoxStudioProcessor::createLa
             juce::NormalisableRange<float>(-12.0f, 12.0f, 0.1f), 0.0f));
         params.push_back(std::make_unique<juce::AudioParameterFloat>(n + "q", "EQ " + juce::String(b + 1) + " Q",
             juce::NormalisableRange<float>(0.1f, 10.0f, 0.01f, 0.5f), 1.0f));
+        params.push_back(std::make_unique<juce::AudioParameterChoice>(n + "type", "EQ " + juce::String(b + 1) + " Type",
+            kEqTypeNames, 0));
     }
 
     params.push_back(std::make_unique<juce::AudioParameterFloat>("rev_room", "Room Size",
@@ -232,6 +237,7 @@ void VoxStudioProcessor::updateCompressor()
     compressor.setRelease(apvts.getRawParameterValue("comp_release")->load());
 }
 
+// Cada banda usa su tipo: campana, shelf o paso alto
 void VoxStudioProcessor::updateEq()
 {
     for (int b = 0; b < numEqBands; ++b)
@@ -240,9 +246,17 @@ void VoxStudioProcessor::updateEq()
         const float freq   = apvts.getRawParameterValue(n + "freq")->load();
         const float gainDb = apvts.getRawParameterValue(n + "gain")->load();
         const float q      = apvts.getRawParameterValue(n + "q")->load();
+        const int   type   = (int) apvts.getRawParameterValue(n + "type")->load();
         const float gain   = juce::Decibels::decibelsToGain(gainDb);
 
-        auto coeffs = juce::dsp::IIR::Coefficients<float>::makePeakFilter(currentSampleRate, freq, q, gain);
+        juce::dsp::IIR::Coefficients<float>::Ptr coeffs;
+        if (type == 1)
+            coeffs = juce::dsp::IIR::Coefficients<float>::makeLowShelf(currentSampleRate, freq, q, gain);
+        else if (type == 2)
+            coeffs = juce::dsp::IIR::Coefficients<float>::makeHighPass(currentSampleRate, freq, q);
+        else
+            coeffs = juce::dsp::IIR::Coefficients<float>::makePeakFilter(currentSampleRate, freq, q, gain);
+
         *eqBands[(size_t) b].state = *coeffs;
     }
 }
