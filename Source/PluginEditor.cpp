@@ -467,6 +467,7 @@ namespace
         }
     }
 
+    // VU de reducción: escala 0 a 20 dB con marcas legibles y aguja
     void drawVuMeter(juce::Graphics& g, juce::Rectangle<float> r, float grDb)
     {
         g.setColour(Neon::bg);
@@ -653,6 +654,7 @@ void NeonLookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int widt
     const juce::Colour accent = slider.findColour(juce::Slider::rotarySliderFillColourId);
     drawAnalogKnob(g, cx, cy, radius, sliderPos, startAngle, endAngle, accent);
 
+    // Valor numérico al pasar el mouse (o siempre, en las perillas marcadas como "readout")
     const bool alwaysShow = slider.getComponentID() == "readout";
     if (alwaysShow || slider.isMouseOverOrDragging())
     {
@@ -1044,7 +1046,6 @@ void VoxStudioEditor::syncPresetBoxes(int globalIndex)
     highlightCompMode(gp.mode);
 }
 
-// Marca el modo activo del compresor (botón encendido, los demás apagados)
 void VoxStudioEditor::highlightCompMode(int mode)
 {
     for (int m = 0; m < 4; ++m)
@@ -1089,7 +1090,10 @@ void VoxStudioEditor::timerCallback()
 {
     inLevel  = juce::jmax(processor.getInputLevel()  * 0.9f, inLevel  * 0.85f);
     outLevel = juce::jmax(processor.getOutputLevel() * 0.9f, outLevel * 0.85f);
-    grLevel  = juce::jmax(processor.getGainReduction() * 0.9f, grLevel * 0.85f);
+
+    // VU con caída más lenta: la aguja baja suave en vez de saltar
+    const float grNow = processor.getGainReduction();
+    grLevel = juce::jmax(grNow, grLevel * 0.94f);
 
     const int activeDiv = (int) processor.apvts.getRawParameterValue("sfx_delay_div")->load();
     if ((int) std::round(delayDiv.slider.getValue()) != activeDiv)
@@ -1250,6 +1254,14 @@ void VoxStudioEditor::paint(juce::Graphics& g)
         drawFrame(g, cr.gate, "GATE", Neon::sky);
         drawFrame(g, cr.sat,  "SATURADOR", Neon::lime);
 
+        // Umbral visible en el título del cuadro COMPRESOR
+        const float thr = processor.apvts.getRawParameterValue("comp_threshold")->load();
+        g.setColour(Neon::sky);
+        g.setFont(juce::FontOptions(8.5f, juce::Font::bold));
+        g.drawText("UMBRAL " + juce::String(thr, 0) + " dB",
+                   juce::Rectangle<int>(cr.comp.getRight() - 100, cr.comp.getY() + 4, 90, 12),
+                   juce::Justification::centredRight, false);
+
         drawVuMeter(g, juce::Rectangle<float>((float) cr.comp.getX() + 8.0f, (float) cr.comp.getY() + 18.0f,
                                               (float) cr.comp.getWidth() - 16.0f, 40.0f), grLevel);
 
@@ -1361,7 +1373,7 @@ void VoxStudioEditor::resized()
     globalPresetBox.setBounds(c2.getX(), 18, c3.getX() - c2.getX() - 10, 26);
     bypassButton.setBounds(c3.getX(), 18, c3.getWidth(), 26);
 
-    // COMPRESOR: modos, umbral y perillas
+    // COMPRESOR: modos, umbral (62 px) y perillas (62 px, como en el boceto)
     const auto cr = compRects(w, h);
     const auto ci = cr.comp;
 
@@ -1369,13 +1381,13 @@ void VoxStudioEditor::resized()
     for (int m = 0; m < 4; ++m)
         compModeBtn[m].setBounds(modeRow[(size_t) m].reduced(2, 0));
 
-    placeKnob(compThreshold, juce::Rectangle<int>(ci.getX() + 6, ci.getY() + 86, ci.getWidth() - 12, 64), 60);
+    placeKnob(compThreshold, juce::Rectangle<int>(ci.getX() + 6, ci.getY() + 86, ci.getWidth() - 12, 64), 62);
 
     const auto compCells = cellsOf(juce::Rectangle<int>(ci.getX() + 6, ci.getY() + 154, ci.getWidth() - 12, 128), 2, 2);
-    placeKnob(compRatio,   compCells[0], 52);
-    placeKnob(compAttack,  compCells[1], 52);
-    placeKnob(compRelease, compCells[2], 52);
-    placeKnob(compMakeup,  compCells[3], 52);
+    placeKnob(compRatio,   compCells[0], 62);
+    placeKnob(compAttack,  compCells[1], 62);
+    placeKnob(compRelease, compCells[2], 62);
+    placeKnob(compMakeup,  compCells[3], 62);
 
     // GATE
     const auto gr = cr.gate;
