@@ -467,7 +467,6 @@ namespace
         }
     }
 
-    // VU de reducción: escala 0 a 20 dB con marcas legibles y aguja
     void drawVuMeter(juce::Graphics& g, juce::Rectangle<float> r, float grDb)
     {
         g.setColour(Neon::bg);
@@ -515,7 +514,6 @@ namespace
                    juce::Justification::right, false);
     }
 
-    // Perilla metálica: sombra, aro de aluminio con estrías, pista, arco de valor, tapa brillante y puntero
     void drawAnalogKnob(juce::Graphics& g, float cx, float cy, float radius,
                         float sliderPos, float startAngle, float endAngle, juce::Colour accent)
     {
@@ -654,7 +652,6 @@ void NeonLookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int widt
     const juce::Colour accent = slider.findColour(juce::Slider::rotarySliderFillColourId);
     drawAnalogKnob(g, cx, cy, radius, sliderPos, startAngle, endAngle, accent);
 
-    // Valor numérico al pasar el mouse (o siempre, en las perillas marcadas como "readout")
     const bool alwaysShow = slider.getComponentID() == "readout";
     if (alwaysShow || slider.isMouseOverOrDragging())
     {
@@ -1254,7 +1251,6 @@ void VoxStudioEditor::paint(juce::Graphics& g)
         drawFrame(g, cr.gate, "GATE", Neon::sky);
         drawFrame(g, cr.sat,  "SATURADOR", Neon::lime);
 
-        // Umbral visible en el título del cuadro COMPRESOR
         const float thr = processor.apvts.getRawParameterValue("comp_threshold")->load();
         g.setColour(Neon::sky);
         g.setFont(juce::FontOptions(8.5f, juce::Font::bold));
@@ -1281,6 +1277,7 @@ void VoxStudioEditor::paint(juce::Graphics& g)
         g.fillRect(hr.getX(), hr.getBottom() - 1, hr.getWidth(), 1);
     }
 
+    // ---- EQ: espectro de fondo ----
     const auto area = eqArea();
     g.setColour(Neon::bg.withAlpha(0.9f));
     g.fillRoundedRectangle(area, 8.0f);
@@ -1313,6 +1310,7 @@ void VoxStudioEditor::paint(juce::Graphics& g)
     g.setColour(Neon::grid);
     g.drawHorizontalLine((int) area.getCentreY(), area.getX(), area.getRight());
 
+    // ---- EQ: curva con resplandor y trazo más marcado ----
     juce::Path curve;
     const int points = 140;
     for (int i = 0; i <= points; ++i)
@@ -1337,10 +1335,17 @@ void VoxStudioEditor::paint(juce::Graphics& g)
         else
             curve.lineTo(px, y);
     }
+
+    // Resplandor debajo de la curva
+    g.setColour(Neon::sky.withAlpha(0.22f));
+    g.strokePath(curve, juce::PathStrokeType(6.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+    // Trazo principal, más grueso
     g.setGradientFill(juce::ColourGradient(Neon::sky, area.getX(), 0.0f,
                                            Neon::violet, area.getRight(), 0.0f, false));
-    g.strokePath(curve, juce::PathStrokeType(2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    g.strokePath(curve, juce::PathStrokeType(2.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
+    // ---- EQ: nodos ----
     for (int b = 0; b < eqBandCount; ++b)
     {
         const auto p = nodePosition(b);
@@ -1351,6 +1356,41 @@ void VoxStudioEditor::paint(juce::Graphics& g)
         g.fillEllipse(p.x - 9.0f, p.y - 9.0f, 18.0f, 18.0f);
         g.setColour(c.withAlpha(alpha));
         g.fillEllipse(p.x - 5.0f, p.y - 5.0f, 10.0f, 10.0f);
+    }
+
+    // ---- EQ: etiqueta de la banda activa (al pasar el mouse o al arrastrar) ----
+    {
+        const auto mouse = getMouseXYRelative().toFloat();
+        int target = draggingBand;
+        if (target < 0)
+            target = nodeAt(mouse);
+
+        if (target >= 0 && target < eqBandCount)
+        {
+            const auto p = nodePosition(target);
+            const juce::String n = "eq" + juce::String(target + 1) + "_";
+            const float f    = processor.apvts.getRawParameterValue(n + "freq")->load();
+            const float gDb  = processor.apvts.getRawParameterValue(n + "gain")->load();
+
+            const juce::String fTxt = f >= 1000.0f ? juce::String(f / 1000.0f, 1) + " kHz"
+                                                   : juce::String((int) f) + " Hz";
+            const juce::String gTxt = (gDb > 0.0f ? "+" : "") + juce::String(gDb, 1) + " dB";
+            const juce::String txt  = "BANDA " + juce::String(target + 1) + "   " + fTxt + "   " + gTxt;
+
+            juce::Rectangle<float> box(p.x + 12.0f, p.y - 26.0f, 190.0f, 20.0f);
+            if (box.getRight() > area.getRight())
+                box.setX(p.x - 202.0f);
+            if (box.getY() < area.getY())
+                box.setY(p.y + 10.0f);
+
+            g.setColour(Neon::panel.withAlpha(0.92f));
+            g.fillRoundedRectangle(box, 5.0f);
+            g.setColour(kBandColours[target]);
+            g.drawRoundedRectangle(box.reduced(0.5f), 5.0f, 1.0f);
+            g.setColour(Neon::text);
+            g.setFont(juce::FontOptions(9.5f, juce::Font::bold));
+            g.drawText(txt, box.toNearestInt(), juce::Justification::centred, false);
+        }
     }
 
     drawSideMeter(g, { pad / 2, panelTop, sideW - pad, h - panelTop - footerH }, inLevel);
@@ -1373,7 +1413,7 @@ void VoxStudioEditor::resized()
     globalPresetBox.setBounds(c2.getX(), 18, c3.getX() - c2.getX() - 10, 26);
     bypassButton.setBounds(c3.getX(), 18, c3.getWidth(), 26);
 
-    // COMPRESOR: modos, umbral (62 px) y perillas (62 px, como en el boceto)
+    // COMPRESOR
     const auto cr = compRects(w, h);
     const auto ci = cr.comp;
 
@@ -1422,7 +1462,7 @@ void VoxStudioEditor::resized()
         placeKnob(eqGain[b], halves[1], knobSize);
     }
 
-    // REVERB · DELAY: DRIVE, tipo, ROOM/DECAY/DAMP/MIX y PRE centrado (RATE y DEPTH ocultos)
+    // REVERB · DELAY
     auto p2 = innerRect(panelRect(2, w, h));
     placeKnob(sfxDrive, p2.removeFromTop(84), 72);
     presetBox.setBounds(p2.removeFromTop(28).reduced(4, 2));
