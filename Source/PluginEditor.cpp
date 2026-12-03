@@ -37,6 +37,7 @@ namespace
     const juce::StringArray kEqPresets    { "Warm", "Airy", "Tape", "Flat" };
     const juce::StringArray kDistPresets  { "Tape Warm", "Tube Crunch", "Hard Clip", "Fuzz Lite", "Apagado" };
     const juce::StringArray kDistTypes    { "Suave", "Calida", "Dura" };
+    const juce::StringArray kEqTypes      { "Campana", "Shelf", "Paso alto" };
     const char* const kCompModeNames[4]   = { "VOX", "BASS", "DRUM", "GLUE" };
     const juce::Colour kBandColours[6]    = { Neon::blue, Neon::mint, Neon::amber, Neon::purple,
                                               Neon::pink, Neon::sky };
@@ -847,6 +848,13 @@ VoxStudioEditor::VoxStudioEditor(VoxStudioProcessor& p)
         bandTitle[b].setJustificationType(juce::Justification::centred);
         addAndMakeVisible(bandTitle[b]);
 
+        eqTypeBox[b].addItemList(kEqTypes, 1);
+        eqTypeBox[b].setJustificationType(juce::Justification::centred);
+        eqTypeBox[b].setColour(juce::ComboBox::arrowColourId, kBandColours[b]);
+        eqTypeAttach[b] = std::make_unique<juce::ComboBoxParameterAttachment>(
+            *processor.apvts.getParameter(n + "type"), eqTypeBox[b], nullptr);
+        addAndMakeVisible(eqTypeBox[b]);
+
         setupKnob(eqFreq[b], n + "freq", "FREQ");
         eqFreq[b].slider.textFromValueFunction = [](double v) {
             return v >= 1000.0 ? juce::String(v / 1000.0, 1) + "k" : juce::String((int) v) + " Hz";
@@ -884,7 +892,6 @@ VoxStudioEditor::VoxStudioEditor(VoxStudioProcessor& p)
     setupKnob(revPre, "rev_pre", "PRE");
     revPre.slider.textFromValueFunction = [](double v) { return juce::String(v, 0) + " ms"; };
 
-    // RATE y DEPTH: siguen en el procesador (los presets los mueven), pero no se muestran
     setupKnob(modRate, "mod_rate", "RATE");
     modRate.slider.textFromValueFunction = [](double v) { return juce::String(v, 2) + " Hz"; };
     setupKnob(modDepth, "mod_depth", "DEPTH");
@@ -1009,6 +1016,7 @@ void VoxStudioEditor::setEqBandsVisible(int count)
     {
         const bool on = b < eqBandCount;
         bandTitle[b].setVisible(on);
+        eqTypeBox[b].setVisible(on);
         eqFreq[b].slider.setVisible(on);
         eqFreq[b].label.setVisible(on);
         eqGain[b].slider.setVisible(on);
@@ -1088,7 +1096,6 @@ void VoxStudioEditor::timerCallback()
     inLevel  = juce::jmax(processor.getInputLevel()  * 0.9f, inLevel  * 0.85f);
     outLevel = juce::jmax(processor.getOutputLevel() * 0.9f, outLevel * 0.85f);
 
-    // VU con caída más lenta: la aguja baja suave en vez de saltar
     const float grNow = processor.getGainReduction();
     grLevel = juce::jmax(grNow, grLevel * 0.94f);
 
@@ -1277,7 +1284,6 @@ void VoxStudioEditor::paint(juce::Graphics& g)
         g.fillRect(hr.getX(), hr.getBottom() - 1, hr.getWidth(), 1);
     }
 
-    // ---- EQ: espectro de fondo ----
     const auto area = eqArea();
     g.setColour(Neon::bg.withAlpha(0.9f));
     g.fillRoundedRectangle(area, 8.0f);
@@ -1310,7 +1316,6 @@ void VoxStudioEditor::paint(juce::Graphics& g)
     g.setColour(Neon::grid);
     g.drawHorizontalLine((int) area.getCentreY(), area.getX(), area.getRight());
 
-    // ---- EQ: curva con resplandor y trazo más marcado ----
     juce::Path curve;
     const int points = 140;
     for (int i = 0; i <= points; ++i)
@@ -1336,16 +1341,13 @@ void VoxStudioEditor::paint(juce::Graphics& g)
             curve.lineTo(px, y);
     }
 
-    // Resplandor debajo de la curva
     g.setColour(Neon::sky.withAlpha(0.22f));
     g.strokePath(curve, juce::PathStrokeType(6.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
-    // Trazo principal, más grueso
     g.setGradientFill(juce::ColourGradient(Neon::sky, area.getX(), 0.0f,
                                            Neon::violet, area.getRight(), 0.0f, false));
     g.strokePath(curve, juce::PathStrokeType(2.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
-    // ---- EQ: nodos ----
     for (int b = 0; b < eqBandCount; ++b)
     {
         const auto p = nodePosition(b);
@@ -1358,7 +1360,6 @@ void VoxStudioEditor::paint(juce::Graphics& g)
         g.fillEllipse(p.x - 5.0f, p.y - 5.0f, 10.0f, 10.0f);
     }
 
-    // ---- EQ: etiqueta de la banda activa (al pasar el mouse o al arrastrar) ----
     {
         const auto mouse = getMouseXYRelative().toFloat();
         int target = draggingBand;
@@ -1371,15 +1372,17 @@ void VoxStudioEditor::paint(juce::Graphics& g)
             const juce::String n = "eq" + juce::String(target + 1) + "_";
             const float f    = processor.apvts.getRawParameterValue(n + "freq")->load();
             const float gDb  = processor.apvts.getRawParameterValue(n + "gain")->load();
+            const int   type = (int) processor.apvts.getRawParameterValue(n + "type")->load();
 
             const juce::String fTxt = f >= 1000.0f ? juce::String(f / 1000.0f, 1) + " kHz"
                                                    : juce::String((int) f) + " Hz";
             const juce::String gTxt = (gDb > 0.0f ? "+" : "") + juce::String(gDb, 1) + " dB";
-            const juce::String txt  = "BANDA " + juce::String(target + 1) + "   " + fTxt + "   " + gTxt;
+            const juce::String txt  = "BANDA " + juce::String(target + 1) + "   " + kEqTypes[type]
+                                    + "   " + fTxt + "   " + gTxt;
 
-            juce::Rectangle<float> box(p.x + 12.0f, p.y - 26.0f, 190.0f, 20.0f);
+            juce::Rectangle<float> box(p.x + 12.0f, p.y - 26.0f, 230.0f, 20.0f);
             if (box.getRight() > area.getRight())
-                box.setX(p.x - 202.0f);
+                box.setX(p.x - 242.0f);
             if (box.getY() < area.getY())
                 box.setY(p.y + 10.0f);
 
@@ -1443,20 +1446,22 @@ void VoxStudioEditor::resized()
     placeKnob(satTone,  satCells[2], 40);
     placeKnob(satOut,   satCells[3], 40);
 
-    // EQUALIZADOR
+    // EQUALIZADOR: presets y botones + / -
     const auto eqRow = eqPresetRect(w, h);
     eqPresetBox.setBounds(eqRow.withWidth(eqRow.getWidth() - 100));
     eqRemoveBtn.setBounds(eqRow.getRight() - 92, eqRow.getY() + 4, 40, 20);
     eqAddBtn.setBounds(eqRow.getRight() - 46, eqRow.getY() + 4, 40, 20);
 
+    // Cada banda: título, selector de tipo, luego FREQ y GAIN
     const auto bands = eqBandsArea(w, h);
     const int cols = eqBandCount > 4 ? 3 : 2;
     const auto bandCells = cellsOf(bands, cols, 2);
-    const int knobSize = eqBandCount > 4 ? 30 : 42;
+    const int knobSize = eqBandCount > 4 ? 30 : 40;
     for (int b = 0; b < eqBandCount; ++b)
     {
         auto cell = bandCells[(size_t) b].reduced(2, 0);
         bandTitle[b].setBounds(cell.removeFromTop(14));
+        eqTypeBox[b].setBounds(cell.removeFromTop(18).reduced(6, 1));
         const auto halves = cellsOf(cell, 2, 1);
         placeKnob(eqFreq[b], halves[0], knobSize);
         placeKnob(eqGain[b], halves[1], knobSize);
