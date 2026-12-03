@@ -8,7 +8,7 @@ class VoxStudioProcessor : public juce::AudioProcessor
 {
 public:
     VoxStudioProcessor();
-    ~VoxStudioProcessor() override = default;
+    ~VoxStudioProcessor() override;
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -49,6 +49,12 @@ public:
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+
+    // Guardado del estado en un archivo del usuario
+    juce::File stateFile() const;
+    void loadStateFile();
+    void saveStateFile();
+    juce::String baselineXml;
 
     void updateCompressor();
     void updateEq();
