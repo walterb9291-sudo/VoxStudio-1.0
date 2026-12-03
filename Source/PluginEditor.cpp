@@ -301,6 +301,30 @@ namespace
         return r;
     }
 
+    // Columna REVERB · DELAY: fila del reverb (row2 con PRE) y la celda de la división del delay
+    struct RevRects
+    {
+        juce::Rectangle<int> row2, dlyTop;
+    };
+
+    RevRects revRects(int w, int h)
+    {
+        auto p2 = innerRect(panelRect(2, w, h));
+        p2.removeFromTop(84);
+        p2.removeFromTop(28);
+        p2.removeFromTop(4);
+        p2.removeFromTop(64);
+        p2.removeFromTop(4);
+
+        RevRects r;
+        r.row2 = p2.removeFromTop(64);
+        p2.removeFromTop(4);
+        p2.removeFromTop(28);
+        p2.removeFromTop(4);
+        r.dlyTop = p2.removeFromTop(68);
+        return r;
+    }
+
     std::vector<juce::Rectangle<int>> cellsOf(juce::Rectangle<int> a, int cols, int rows)
     {
         std::vector<juce::Rectangle<int>> out;
@@ -1275,6 +1299,7 @@ void VoxStudioEditor::paint(juce::Graphics& g)
         g.fillEllipse((float) cr.gate.getRight() - 20.0f, (float) cr.gate.getY() + 10.0f, 6.0f, 6.0f);
     }
 
+    // ---- DISTORSION: título y medidor de saturación (DRIVE x DIST MIX) ----
     {
         const auto hr = dynRects(w, h).header;
         g.setColour(Neon::rose);
@@ -1282,6 +1307,66 @@ void VoxStudioEditor::paint(juce::Graphics& g)
         g.drawText("DISTORSION", hr.reduced(4, 0), juce::Justification::centredLeft, false);
         g.setColour(Neon::rose.withAlpha(0.6f));
         g.fillRect(hr.getX(), hr.getBottom() - 1, hr.getWidth(), 1);
+
+        const float drive    = processor.apvts.getRawParameterValue("dyn_drive")->load();
+        const float distMix  = processor.apvts.getRawParameterValue("dyn_dist_mix")->load();
+        const float sat      = juce::jlimit(0.0f, 1.0f, drive * distMix);
+
+        auto bar = juce::Rectangle<int>(hr.getRight() - 96, hr.getY() + 5, 92, 6);
+        g.setColour(Neon::grid);
+        g.fillRoundedRectangle(bar.toFloat(), 3.0f);
+
+        const juce::Colour satCol = sat > 0.6f ? Neon::amber : Neon::rose;
+        g.setColour(satCol);
+        g.fillRoundedRectangle(bar.toFloat().withWidth(bar.getWidth() * sat), 3.0f);
+
+        g.setColour(Neon::label);
+        g.setFont(juce::FontOptions(7.5f, juce::Font::bold));
+        g.drawText("SAT " + juce::String((int) std::round(sat * 100.0f)) + "%",
+                   juce::Rectangle<int>(hr.getRight() - 150, hr.getY() - 1, 50, 12),
+                   juce::Justification::centredRight, false);
+    }
+
+    // ---- REVERB: indicador de la duración de la cola (DECAY), a la izquierda de PRE ----
+    {
+        const auto rr = revRects(w, h);
+        const auto row = rr.row2;
+        const float decay = processor.apvts.getRawParameterValue("rev_decay")->load();
+        const float frac  = juce::jlimit(0.0f, 1.0f, (decay - 0.1f) / 4.9f);
+
+        const int x0 = row.getX() + 4;
+        const int bw = 58;
+
+        g.setColour(Neon::pink);
+        g.setFont(juce::FontOptions(7.5f, juce::Font::bold));
+        g.drawText("COLA " + juce::String(decay, 1) + " s",
+                   juce::Rectangle<int>(x0, row.getY() + 10, bw, 12),
+                   juce::Justification::centredLeft, false);
+
+        const auto track = juce::Rectangle<float>((float) x0, (float) row.getY() + 28.0f, (float) bw, 6.0f);
+        g.setColour(Neon::grid);
+        g.fillRoundedRectangle(track, 3.0f);
+        g.setColour(Neon::pink.withAlpha(0.85f));
+        g.fillRoundedRectangle(track.withWidth(track.getWidth() * frac), 3.0f);
+    }
+
+    // ---- DELAY: referencia de la división activa (8 puntos sobre D TIME) ----
+    {
+        const auto rr = revRects(w, h);
+        auto dc = cellsOf(rr.dlyTop, 2, 1)[0];
+        auto dots = dc.removeFromTop(10);
+
+        const int active = (int) processor.apvts.getRawParameterValue("sfx_delay_div")->load();
+        const float step = (float) dots.getWidth() / 8.0f;
+
+        for (int i = 0; i < 8; ++i)
+        {
+            const float cx = dots.getX() + (i + 0.5f) * step;
+            const float cy = (float) dots.getCentreY();
+            const bool on = (i == active);
+            g.setColour(on ? Neon::pink : Neon::grid);
+            g.fillEllipse(cx - 2.5f, cy - 2.5f, 5.0f, 5.0f);
+        }
     }
 
     const auto area = eqArea();
@@ -1446,13 +1531,12 @@ void VoxStudioEditor::resized()
     placeKnob(satTone,  satCells[2], 40);
     placeKnob(satOut,   satCells[3], 40);
 
-    // EQUALIZADOR: presets y botones + / -
+    // EQUALIZADOR
     const auto eqRow = eqPresetRect(w, h);
     eqPresetBox.setBounds(eqRow.withWidth(eqRow.getWidth() - 100));
     eqRemoveBtn.setBounds(eqRow.getRight() - 92, eqRow.getY() + 4, 40, 20);
     eqAddBtn.setBounds(eqRow.getRight() - 46, eqRow.getY() + 4, 40, 20);
 
-    // Cada banda: título, selector de tipo, luego FREQ y GAIN
     const auto bands = eqBandsArea(w, h);
     const int cols = eqBandCount > 4 ? 3 : 2;
     const auto bandCells = cellsOf(bands, cols, 2);
@@ -1468,6 +1552,8 @@ void VoxStudioEditor::resized()
     }
 
     // REVERB · DELAY
+    const auto rr = revRects(w, h);
+
     auto p2 = innerRect(panelRect(2, w, h));
     placeKnob(sfxDrive, p2.removeFromTop(84), 72);
     presetBox.setBounds(p2.removeFromTop(28).reduced(4, 2));
@@ -1480,17 +1566,22 @@ void VoxStudioEditor::resized()
     placeKnob(revMix,   row1[3].reduced(2, 0), 46);
     p2.removeFromTop(4);
 
-    const auto row2 = cellsOf(p2.removeFromTop(64), 1, 1);
-    placeKnob(revPre, row2[0].reduced(70, 0), 44);
+    // PRE centrado; a su izquierda queda el indicador de cola
+    placeKnob(revPre, rr.row2.reduced(70, 0), 44);
+    p2.removeFromTop(64);
     p2.removeFromTop(4);
 
     delayPresetBox.setBounds(p2.removeFromTop(28).reduced(4, 2));
     p2.removeFromTop(4);
 
-    const auto dlyTop = cellsOf(p2.removeFromTop(68), 2, 1);
-    placeKnob(delayDiv, dlyTop[0], 56);
+    // D TIME con 10 px arriba para los puntos de división
+    const auto dlyTop = cellsOf(rr.dlyTop, 2, 1);
+    auto dtCell = dlyTop[0];
+    dtCell.removeFromTop(10);
+    placeKnob(delayDiv, dtCell, 50);
     placeKnob(delayFb,  dlyTop[1], 56);
 
+    p2.removeFromTop(68);
     const auto dlyBot = cellsOf(p2, 3, 1);
     placeKnob(delayDrv, dlyBot[0].reduced(2, 0), 60);
     placeKnob(delayMix, dlyBot[1].reduced(2, 0), 40);
