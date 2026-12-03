@@ -55,6 +55,51 @@ VoxStudioProcessor::VoxStudioProcessor()
 {
     for (auto& s : specBands)
         s.store(0.0f);
+
+    // Restaura lo guardado la última vez; luego fija la línea base para saber si cambió algo
+    loadStateFile();
+    if (auto xml = apvts.copyState().createXml())
+        baselineXml = xml->toString();
+}
+
+VoxStudioProcessor::~VoxStudioProcessor()
+{
+    saveStateFile();
+}
+
+juce::File VoxStudioProcessor::stateFile() const
+{
+    return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+        .getChildFile("VoxStudio")
+        .getChildFile("state.xml");
+}
+
+void VoxStudioProcessor::loadStateFile()
+{
+    const juce::File f = stateFile();
+    if (! f.existsAsFile())
+        return;
+
+    std::unique_ptr<juce::XmlElement> xml(juce::XmlDocument::parse(f));
+    if (xml != nullptr && xml->hasTagName(apvts.state.getType()))
+        apvts.replaceState(juce::ValueTree::fromXml(*xml));
+}
+
+// Solo escribe si el estado actual es distinto al que se cargó al abrir la instancia
+void VoxStudioProcessor::saveStateFile()
+{
+    auto state = apvts.copyState();
+    std::unique_ptr<juce::XmlElement> xml(state.createXml());
+    if (xml == nullptr)
+        return;
+
+    const juce::String now = xml->toString();
+    if (now == baselineXml)
+        return;
+
+    const juce::File f = stateFile();
+    f.getParentDirectory().createDirectory();
+    f.replaceWithText(now);
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout VoxStudioProcessor::createLayout()
