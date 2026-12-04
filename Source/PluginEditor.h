@@ -50,6 +50,13 @@ private:
     void setBandFromPoint(int band, juce::Point<float> p);
     int nodeAt(juce::Point<float> p) const;
 
+    // Presets propios
+    static juce::File userPresetDir();
+    void refreshUserPresets();
+    void promptSavePreset();
+    void saveUserPreset(const juce::String& name);
+    void loadUserPreset(const juce::File& f);
+
     VoxStudioProcessor& processor;
     NeonLookAndFeel lnf;
 
@@ -65,6 +72,9 @@ private:
     juce::ComboBox distPresetBox;
     juce::ComboBox distTypeBox;
     std::unique_ptr<juce::ComboBoxParameterAttachment> distTypeAttachment;
+
+    juce::ComboBox userPresetBox;
+    juce::TextButton savePresetBtn { "GUARDAR" };
 
     // Selector de tipo de filtro por banda (campana, shelf, paso alto)
     juce::ComboBox eqTypeBox[VoxStudioProcessor::numEqBands];
