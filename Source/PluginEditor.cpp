@@ -301,7 +301,6 @@ namespace
         return r;
     }
 
-    // Columna REVERB · DELAY: fila del reverb (row2 con PRE) y la celda de la división del delay
     struct RevRects
     {
         juce::Rectangle<int> row2, dlyTop;
@@ -632,6 +631,9 @@ NeonLookAndFeel::NeonLookAndFeel()
     setColour(juce::TextButton::buttonOnColourId, Neon::violet.withAlpha(0.35f));
     setColour(juce::TextButton::textColourOffId, Neon::text);
     setColour(juce::TextButton::textColourOnId, Neon::text);
+    setColour(juce::AlertWindow::backgroundColourId, Neon::panel);
+    setColour(juce::AlertWindow::textColourId, Neon::text);
+    setColour(juce::AlertWindow::outlineColourId, Neon::violet);
 }
 
 juce::Font NeonLookAndFeel::getComboBoxFont(juce::ComboBox&)
@@ -715,6 +717,21 @@ VoxStudioEditor::VoxStudioEditor(VoxStudioProcessor& p)
         syncPresetBoxes(id - 1);
     };
     addAndMakeVisible(globalPresetBox);
+
+    // Presets propios: guardar y cargar desde %APPDATA%\VoxStudio\presets
+    userPresetBox.setComponentID("MIS PRESETS");
+    userPresetBox.setColour(juce::ComboBox::arrowColourId, Neon::violet);
+    userPresetBox.setTextWhenNothingSelected("Mis presets...");
+    userPresetBox.setJustificationType(juce::Justification::centredRight);
+    userPresetBox.onChange = [this] {
+        const int id = userPresetBox.getSelectedId();
+        if (id > 0)
+            loadUserPreset(userPresetDir().getChildFile(userPresetBox.getItemText(id - 1) + ".xml"));
+    };
+    addAndMakeVisible(userPresetBox);
+
+    savePresetBtn.onClick = [this] { promptSavePreset(); };
+    addAndMakeVisible(savePresetBtn);
 
     presetBox.setComponentID("TIPO REVERB");
     presetBox.setColour(juce::ComboBox::arrowColourId, Neon::pink);
@@ -1022,6 +1039,7 @@ VoxStudioEditor::VoxStudioEditor(VoxStudioProcessor& p)
     tint(dynDistOut, Neon::rose);
 
     setEqBandsVisible(4);
+    refreshUserPresets();
 
     startTimerHz(30);
 }
@@ -1030,6 +1048,79 @@ VoxStudioEditor::~VoxStudioEditor()
 {
     stopTimer();
     setLookAndFeel(nullptr);
+}
+
+// ---------- Presets propios ----------
+
+juce::File VoxStudioEditor::userPresetDir()
+{
+    return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+        .getChildFile("VoxStudio")
+        .getChildFile("presets");
+}
+
+void VoxStudioEditor::refreshUserPresets()
+{
+    userPresetBox.clear(juce::dontSendNotification);
+
+    auto files = userPresetDir().findChildFiles(juce::File::findFiles, false, "*.xml");
+    files.sort();
+
+    int id = 1;
+    for (const auto& f : files)
+        userPresetBox.addItem(f.getFileNameWithoutExtension(), id++);
+
+    userPresetBox.setSelectedId(0, juce::dontSendNotification);
+}
+
+void VoxStudioEditor::promptSavePreset()
+{
+    auto* aw = new juce::AlertWindow("Guardar preset",
+                                     "Escribe un nombre para tu preset:",
+                                     juce::MessageBoxIconType::NoIcon);
+    aw->addTextEditor("name", "Mi preset", "Nombre:");
+    aw->addButton("Guardar", 1, juce::KeyPress(juce::KeyPress::returnKey));
+    aw->addButton("Cancelar", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+
+    aw->enterModalState(true, juce::ModalCallbackFunction::create([this, aw](int result) {
+        if (result == 1)
+        {
+            const juce::String name = aw->getTextEditorContents("name").trim();
+            if (name.isNotEmpty())
+                saveUserPreset(name);
+        }
+    }), true);
+}
+
+void VoxStudioEditor::saveUserPreset(const juce::String& name)
+{
+    const juce::File dir = userPresetDir();
+    dir.createDirectory();
+
+    const juce::String safeName = juce::File::createLegalFileName(name);
+    const juce::File f = dir.getChildFile(safeName + ".xml");
+
+    auto state = processor.apvts.copyState();
+    std::unique_ptr<juce::XmlElement> xml(state.createXml());
+    if (xml == nullptr)
+        return;
+
+    xml->writeTo(f);
+    refreshUserPresets();
+
+    for (int i = 0; i < userPresetBox.getNumItems(); ++i)
+        if (userPresetBox.getItemText(i) == safeName)
+            userPresetBox.setSelectedItemIndex(i, juce::dontSendNotification);
+}
+
+void VoxStudioEditor::loadUserPreset(const juce::File& f)
+{
+    if (! f.existsAsFile())
+        return;
+
+    std::unique_ptr<juce::XmlElement> xml(juce::XmlDocument::parse(f));
+    if (xml != nullptr && xml->hasTagName(processor.apvts.state.getType()))
+        processor.apvts.replaceState(juce::ValueTree::fromXml(*xml));
 }
 
 void VoxStudioEditor::setEqBandsVisible(int count)
@@ -1299,7 +1390,7 @@ void VoxStudioEditor::paint(juce::Graphics& g)
         g.fillEllipse((float) cr.gate.getRight() - 20.0f, (float) cr.gate.getY() + 10.0f, 6.0f, 6.0f);
     }
 
-    // ---- DISTORSION: título y medidor de saturación (DRIVE x DIST MIX) ----
+    // DISTORSION: título y medidor de saturación (DRIVE x DIST MIX)
     {
         const auto hr = dynRects(w, h).header;
         g.setColour(Neon::rose);
@@ -1327,7 +1418,7 @@ void VoxStudioEditor::paint(juce::Graphics& g)
                    juce::Justification::centredRight, false);
     }
 
-    // ---- REVERB: indicador de la duración de la cola (DECAY), a la izquierda de PRE ----
+    // REVERB: indicador de la duración de la cola (DECAY), a la izquierda de PRE
     {
         const auto rr = revRects(w, h);
         const auto row = rr.row2;
@@ -1350,7 +1441,7 @@ void VoxStudioEditor::paint(juce::Graphics& g)
         g.fillRoundedRectangle(track.withWidth(track.getWidth() * frac), 3.0f);
     }
 
-    // ---- DELAY: referencia de la división activa (8 puntos sobre D TIME) ----
+    // DELAY: referencia de la división activa (8 puntos sobre D TIME)
     {
         const auto rr = revRects(w, h);
         auto dc = cellsOf(rr.dlyTop, 2, 1)[0];
@@ -1498,7 +1589,10 @@ void VoxStudioEditor::resized()
     const auto c2 = panelRect(2, w, h);
     const auto c3 = panelRect(3, w, h);
 
-    globalPresetBox.setBounds(c2.getX(), 18, c3.getX() - c2.getX() - 10, 26);
+    // Cabecera: presets de fábrica arriba, presets propios debajo
+    globalPresetBox.setBounds(c2.getX(), 14, c3.getX() - c2.getX() - 10, 24);
+    userPresetBox.setBounds(c2.getX(), 44, 150, 22);
+    savePresetBtn.setBounds(c2.getX() + 156, 44, 70, 22);
     bypassButton.setBounds(c3.getX(), 18, c3.getWidth(), 26);
 
     // COMPRESOR
@@ -1531,7 +1625,7 @@ void VoxStudioEditor::resized()
     placeKnob(satTone,  satCells[2], 40);
     placeKnob(satOut,   satCells[3], 40);
 
-    // EQUALIZADOR
+    // EQUALIZADOR: presets y botones + / -
     const auto eqRow = eqPresetRect(w, h);
     eqPresetBox.setBounds(eqRow.withWidth(eqRow.getWidth() - 100));
     eqRemoveBtn.setBounds(eqRow.getRight() - 92, eqRow.getY() + 4, 40, 20);
